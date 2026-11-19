@@ -39,3 +39,6 @@ npm-debug.log*
 # 8. Packagelock
 package.json
 package-lock.json
+
+hass-addon/
+
