@@ -879,7 +879,12 @@ export default function Parametres() {
                   </p>
                 )}
 
-                
+                <dl className="mt-4 divide-y divide-slate-100">
+                  {infosVersion?.branch && (
+                    <div className="flex items-center justify-between gap-3">
+                      <dt>Branche</dt>
+                      <dd className="font-semibold text-slate-800">
+                        {infosVersion.branch}
                         {infosVersion.commit_court ? ` · ${infosVersion.commit_court}` : ''}
                       </dd>
                     </div>
