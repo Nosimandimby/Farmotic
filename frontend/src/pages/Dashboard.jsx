@@ -36,6 +36,7 @@ import {
   Card,
   EmptyState,
   Loading,
+  Nombre,
   PageHeader,
   StatCard,
 } from '../components/ui.jsx';
@@ -95,19 +96,26 @@ function CarteCycle({ cycle, settings }) {
         <div>
           <dt className="text-slate-400">Effectif</dt>
           <dd className="mt-0.5 font-semibold text-slate-800">
-            {formatNombre(stats.effectif_vivant, 0)}
+            <Nombre>{formatNombre(stats.effectif_vivant, 0)}</Nombre>
           </dd>
         </div>
         <div>
           <dt className="text-slate-400">Poids moyen</dt>
           <dd className="mt-0.5 font-semibold text-slate-800">
-            {stats.poids_moyen !== null ? `${formatNombre(stats.poids_moyen, 3)} ${stats.poids_moyen_unite || 'kg'}` : '—'}
+            {stats.poids_moyen !== null ? (
+              <>
+                <Nombre>{formatNombre(stats.poids_moyen, 3)}</Nombre>{' '}
+                {stats.poids_moyen_unite || 'kg'}
+              </>
+            ) : (
+              '—'
+            )}
           </dd>
         </div>
         <div>
           <dt className="text-slate-400">Coût total</dt>
           <dd className="mt-0.5 font-semibold text-slate-800">
-            {formatMontant(stats.cout_total, settings)}
+            <Nombre>{formatMontant(stats.cout_total, settings)}</Nombre>
           </dd>
         </div>
       </dl>
@@ -204,22 +212,32 @@ export default function Dashboard() {
         />
         <StatCard
           label="Effectif vivant"
-          value={formatNombre(totaux.effectif_vivant, 0)}
+          value={<Nombre>{formatNombre(totaux.effectif_vivant, 0)}</Nombre>}
           unite="sujets"
-          hint={`${formatNombre(totaux.poussins_actifs, 0)} poussins mis en place · ${formatNombre(totaux.total_vendus, 0)} vendus`}
+          hint={
+            <>
+              <Nombre>{formatNombre(totaux.poussins_actifs, 0)}</Nombre> poussins mis en place ·{' '}
+              <Nombre>{formatNombre(totaux.total_vendus, 0)}</Nombre> vendus
+            </>
+          }
           icon={Bird}
           tone="sky"
         />
         <StatCard
           label="Mortalité moyenne"
-          value={formatPourcentage(totaux.mortalite_moyenne)}
-          hint={`${formatNombre(totaux.total_morts, 0)} morts cumulés · ${formatNombre(totaux.total_vendus, 0)} vendus`}
+          value={<Nombre>{formatPourcentage(totaux.mortalite_moyenne)}</Nombre>}
+          hint={
+            <>
+              <Nombre>{formatNombre(totaux.total_morts, 0)}</Nombre> morts cumulés ·{' '}
+              <Nombre>{formatNombre(totaux.total_vendus, 0)}</Nombre> vendus
+            </>
+          }
           icon={Activity}
           tone={totaux.mortalite_moyenne > (settings.seuil_mortalite_alerte || 5) ? 'rose' : 'amber'}
         />
         <StatCard
           label="Coûts cumulés"
-          value={formatMontant(totaux.charges_totales, settings)}
+          value={<Nombre>{formatMontant(totaux.charges_totales, settings)}</Nombre>}
           hint="Poulettes et charges confondues"
           icon={Wallet}
           tone="violet"
@@ -324,7 +342,7 @@ export default function Dashboard() {
                         <span className="truncate">{entree.nom}</span>
                       </span>
                       <span className="shrink-0 font-semibold text-slate-800">
-                        {formatMontant(entree.valeur, settings)}
+                        <Nombre>{formatMontant(entree.valeur, settings)}</Nombre>
                       </span>
                     </li>
                   ))}

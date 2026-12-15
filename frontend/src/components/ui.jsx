@@ -114,6 +114,22 @@ export function StatCard({ label, value, unite, hint, icon: Icon, tone = 'brand'
   );
 }
 
+export function Nombre({ children, className = '' }) {
+  const texte = children === null || children === undefined ? '' : String(children);
+  const morceaux = texte.split('\u00A0');
+  if (morceaux.length === 1) return <span className={className}>{texte}</span>;
+  return (
+    <span className={className}>
+      {morceaux.map((morceau, index) => (
+        <span key={index}>
+          {index > 0 && <span className="sep-milliers">{'\u00A0'}</span>}
+          {morceau}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 const TAILLES = {
   sm: 'max-w-md',
   md: 'max-w-xl',

@@ -8,6 +8,7 @@ import {
   Card,
   EmptyState,
   Loading,
+  Nombre,
   Alert,
   PageHeader,
   StatCard,
@@ -87,8 +88,8 @@ export default function Simulation() {
     <div>
       <PageHeader
         eyebrow="Estimation"
-        title="Simulation des dépenses"
-        subtitle="Estimez les dépenses d’un futur cycle selon le nombre de poussins. Les références se modifient dans Paramètres → Simulation."
+        title="Simulation des Dépenses, Recettes et Bénéfices"
+        subtitle="Estimez les dépenses, recettes, bénéfices d’un futur cycle selon le nombre de poussins. Les références se modifient dans Paramètres → Simulation."
         actions={
           <Link
             to="/parametres"
@@ -102,14 +103,18 @@ export default function Simulation() {
       <div className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard
           label="Nombre de poussins"
-          value={formatNombre(nombreCible, 0)}
+          value={<Nombre>{formatNombre(nombreCible, 0)}</Nombre>}
           unite="poussins"
-          hint={`Base de référence : ${formatNombre(poussinsReference, 0)} poussins`}
+          hint={
+            <>
+              Base de référence : <Nombre>{formatNombre(poussinsReference, 0)}</Nombre> poussins
+            </>
+          }
           icon={Scale}
         />
         <StatCard
           label="Total estimé"
-          value={formatMontant(total, settings)}
+          value={<Nombre>{formatMontant(total, settings)}</Nombre>}
           hint="Dépenses du cycle simulé"
           icon={Wallet}
           tone="violet"
@@ -117,7 +122,11 @@ export default function Simulation() {
         <StatCard
           label="Coût par poussin"
           value={
-            nombreCible > 0 ? formatMontant(total / nombreCible, settings) : '—'
+            nombreCible > 0 ? (
+              <Nombre>{formatMontant(total / nombreCible, settings)}</Nombre>
+            ) : (
+              '—'
+            )
           }
           hint="Total estimé / nombre de poussins"
           icon={Wallet}
@@ -125,14 +134,18 @@ export default function Simulation() {
         />
         <StatCard
           label="Chiffre d’affaires"
-          value={formatMontant(chiffreAffaires, settings)}
-          hint={`Vente de ${formatNombre(pouletsVendus, 0)} poulets à terme`}
+          value={<Nombre>{formatMontant(chiffreAffaires, settings)}</Nombre>}
+          hint={
+            <>
+              Vente de <Nombre>{formatNombre(pouletsVendus, 0)}</Nombre> poulets à terme
+            </>
+          }
           icon={TrendingUp}
           tone="sky"
         />
         <StatCard
           label="Bénéfice estimé"
-          value={formatMontant(benefice, settings)}
+          value={<Nombre>{formatMontant(benefice, settings)}</Nombre>}
           hint="Chiffre d’affaires − dépenses estimées"
           icon={TrendingUp}
           tone="violet"
@@ -145,7 +158,7 @@ export default function Simulation() {
             <h2 className="text-base font-semibold text-slate-900">Détail des dépenses</h2>
             <p className="text-xs text-slate-500">
               Estimation à partir de la base par défaut (
-              {formatNombre(poussinsReference, 0)} poussins).
+              <Nombre>{formatNombre(poussinsReference, 0)}</Nombre> poussins).
             </p>
           </div>
           <div>
@@ -188,14 +201,14 @@ export default function Simulation() {
                     <tr key={ligne.id} className="border-b border-slate-100 last:border-0">
                       <td className="px-3 py-2.5 font-medium text-slate-800">{ligne.categorie}</td>
                       <td className="px-3 py-2.5 text-right text-slate-700">
-                        {formatNombre(ligne.nombre, 2)}
+                        <Nombre>{formatNombre(ligne.nombre, 2)}</Nombre>
                         {ligne.unite ? ` ${ligne.unite}` : ''}
                       </td>
                       <td className="px-3 py-2.5 text-right text-slate-700">
-                        {formatMontant(ligne.prix_unitaire, settings, 2)}
+                        <Nombre>{formatMontant(ligne.prix_unitaire, settings, 2)}</Nombre>
                       </td>
                       <td className="px-3 py-2.5 text-right font-semibold text-slate-900">
-                        {formatMontant(ligne.total, settings)}
+                        <Nombre>{formatMontant(ligne.total, settings)}</Nombre>
                       </td>
                       <td className="px-3 py-2.5 text-xs text-slate-500">{ligne.observation}</td>
                       <td className="px-3 py-2.5 text-center text-xs text-slate-500">
@@ -207,14 +220,18 @@ export default function Simulation() {
                 <tfoot>
                   <tr className="border-t-2 border-slate-200 bg-slate-50">
                     <td className="px-3 py-3 font-semibold text-slate-900" colSpan={3}>
-                      Total estimé pour {formatNombre(nombreCible, 0)} poussins
+                      Total estimé pour <Nombre>{formatNombre(nombreCible, 0)}</Nombre> poussins
                     </td>
                     <td className="px-3 py-3 text-right text-base font-bold text-brand-800">
-                      {formatMontant(total, settings)}
+                      <Nombre>{formatMontant(total, settings)}</Nombre>
                     </td>
                     <td className="px-3 py-3 text-xs text-slate-500" colSpan={2}>
                       Coût par poussin :{' '}
-                      {nombreCible > 0 ? formatMontant(total / nombreCible, settings) : '—'}
+                      {nombreCible > 0 ? (
+                        <Nombre>{formatMontant(total / nombreCible, settings)}</Nombre>
+                      ) : (
+                        '—'
+                      )}
                     </td>
                   </tr>
                 </tfoot>
@@ -230,7 +247,7 @@ export default function Simulation() {
             Chiffre d’affaires et bénéfice
           </h2>
           <p className="text-xs text-slate-500">
-            Estimation pour {formatNombre(nombreCible, 0)} poussins. Paramètres modifiables dans
+            Estimation pour <Nombre>{formatNombre(nombreCible, 0)}</Nombre> poussins. Paramètres modifiables dans
             Paramètres → Simulation.
           </p>
         </div>
@@ -240,43 +257,43 @@ export default function Simulation() {
               <tr className="border-b border-slate-100">
                 <td className="py-2.5 text-slate-600">Taux de mortalité cible</td>
                 <td className="py-2.5 text-right font-medium text-slate-900">
-                  {formatNombre(tauxMortalite, 2)} %
+                  <Nombre>{formatNombre(tauxMortalite, 2)}</Nombre> %
                 </td>
               </tr>
               <tr className="border-b border-slate-100">
                 <td className="py-2.5 text-slate-600">Poulets vendus</td>
                 <td className="py-2.5 text-right font-medium text-slate-900">
-                  {formatNombre(pouletsVendus, 2)} sujets
+                  <Nombre>{formatNombre(pouletsVendus, 2)}</Nombre> sujets
                 </td>
               </tr>
               <tr className="border-b border-slate-100">
                 <td className="py-2.5 text-slate-600">Poids moyen à terme</td>
                 <td className="py-2.5 text-right font-medium text-slate-900">
-                  {formatNombre(poidsMoyenTerme, 2)} kg
+                  <Nombre>{formatNombre(poidsMoyenTerme, 2)}</Nombre> kg
                 </td>
               </tr>
               <tr className="border-b border-slate-100">
                 <td className="py-2.5 text-slate-600">Poids vif total vendu</td>
                 <td className="py-2.5 text-right font-medium text-slate-900">
-                  {formatNombre(poidsTotalKg, 2)} kg
+                  <Nombre>{formatNombre(poidsTotalKg, 2)}</Nombre> kg
                 </td>
               </tr>
               <tr className="border-b border-slate-100">
                 <td className="py-2.5 text-slate-600">Prix de vente par kg</td>
                 <td className="py-2.5 text-right font-medium text-slate-900">
-                  {formatMontant(prixVenteKg, settings)}
+                  <Nombre>{formatMontant(prixVenteKg, settings)}</Nombre>
                 </td>
               </tr>
               <tr className="border-b border-slate-100">
                 <td className="py-2.5 font-semibold text-slate-800">Chiffre d’affaires estimé</td>
                 <td className="py-2.5 text-right font-bold text-brand-800">
-                  {formatMontant(chiffreAffaires, settings)}
+                  <Nombre>{formatMontant(chiffreAffaires, settings)}</Nombre>
                 </td>
               </tr>
               <tr className="border-b border-slate-100">
                 <td className="py-2.5 text-slate-600">Dépenses estimées</td>
                 <td className="py-2.5 text-right font-medium text-slate-900">
-                  {formatMontant(total, settings)}
+                  <Nombre>{formatMontant(total, settings)}</Nombre>
                 </td>
               </tr>
               <tr>
@@ -286,14 +303,14 @@ export default function Simulation() {
                     benefice >= 0 ? 'text-emerald-700' : 'text-rose-700'
                   }`}
                 >
-                  {formatMontant(benefice, settings)}
+                  <Nombre>{formatMontant(benefice, settings)}</Nombre>
                 </td>
               </tr>
             </tbody>
           </table>
           {marge !== null && (
             <p className="mt-3 text-xs text-slate-500">
-              Marge estimée : {formatNombre(marge, 2)} % du chiffre d’affaires.
+              Marge estimée : <Nombre>{formatNombre(marge, 2)}</Nombre> % du chiffre d’affaires.
             </p>
           )}
         </div>

@@ -108,6 +108,10 @@
   .kpi-value {
     @apply text-2xl font-bold tracking-tight text-slate-900;
   }
+
+  .sep-milliers {
+    @apply font-normal text-slate-400;
+  }
 }
 
 @media print {

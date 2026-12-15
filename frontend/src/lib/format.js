@@ -2,10 +2,12 @@ export function formatNombre(valeur, decimales = 2) {
   if (valeur === null || valeur === undefined || valeur === '') return '—';
   const nombre = Number(valeur);
   if (!Number.isFinite(nombre)) return '—';
-  return nombre.toLocaleString('fr-FR', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: decimales,
-  });
+  return nombre
+    .toLocaleString('fr-FR', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: decimales,
+    })
+    .replace(/[\u202F\u2009]/g, '\u00A0');
 }
 
 export function formatMontant(valeur, settings, decimales = 0) {
