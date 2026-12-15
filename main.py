@@ -319,6 +319,7 @@ CREATE TABLE IF NOT EXISTS ventes (
   prix_unitaire_kg REAL NOT NULL,
   montant_total REAL NOT NULL,
   commentaire TEXT,
+  paiement_effectue INTEGER DEFAULT 0,
   FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE CASCADE
 );
 
@@ -489,6 +490,15 @@ def assurer_table_users() -> None:
     print(f"users table OK : {nombre_users} users, {nombre_admins} admins actifs")
 
 
+def assurer_colonnes_ventes() -> None:
+    colonnes = [colonne["name"] for colonne in q("PRAGMA table_info(ventes)")]
+
+    if "paiement_effectue" not in colonnes:
+        exec_script("ALTER TABLE ventes ADD COLUMN paiement_effectue INTEGER DEFAULT 0")
+
+    exec_script("UPDATE ventes SET paiement_effectue = 0 WHERE paiement_effectue IS NULL")
+
+
 def assurer_colonnes_settings() -> None:
     colonnes = [colonne["name"] for colonne in q("PRAGMA table_info(settings)")]
 
@@ -505,6 +515,7 @@ def assurer_colonnes_settings() -> None:
 
 def initialiser_base() -> None:
     exec_script(SCHEMA)
+    assurer_colonnes_ventes()
     assurer_colonnes_settings()
     assurer_table_users()
 
@@ -2323,6 +2334,14 @@ def valider_vente(
         or None
     )
 
+    paiement = body.get("paiement_effectue")
+    if paiement is None:
+        data["paiement_effectue"] = 0
+    elif isinstance(paiement, bool):
+        data["paiement_effectue"] = 1 if paiement else 0
+    else:
+        data["paiement_effectue"] = 1 if to_number(paiement) else 0
+
     # Le montant est toujours recalculé côté serveur : jamais repris du client.
     if data.get("poids_kg") and data.get("prix_unitaire_kg"):
         data["montant_total"] = _arrondi_centimes(
@@ -2361,8 +2380,8 @@ def creer_vente(
 
     curseur = executer(
         """INSERT INTO ventes (cycle_id, date, client, nombre_poulets, poids_kg,
-             prix_unitaire_kg, montant_total, commentaire)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+             prix_unitaire_kg, montant_total, commentaire, paiement_effectue)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             data["cycle_id"],
             data["date"],
@@ -2372,6 +2391,7 @@ def creer_vente(
             data["prix_unitaire_kg"],
             data["montant_total"],
             data["commentaire"],
+            data["paiement_effectue"],
         ),
     )
 
@@ -2415,6 +2435,11 @@ def modifier_vente(
                 if donnees.get("commentaire") is not None
                 else vente["commentaire"]
             ),
+            "paiement_effectue": (
+                donnees.get("paiement_effectue")
+                if "paiement_effectue" in donnees
+                else vente.get("paiement_effectue", 0)
+            ),
         },
         cycle_id=vente["cycle_id"],
     )
@@ -2423,7 +2448,7 @@ def modifier_vente(
 
     executer(
         """UPDATE ventes SET date = ?, client = ?, nombre_poulets = ?, poids_kg = ?,
-             prix_unitaire_kg = ?, montant_total = ?, commentaire = ?
+             prix_unitaire_kg = ?, montant_total = ?, commentaire = ?, paiement_effectue = ?
            WHERE id = ?""",
         (
             data["date"],
@@ -2433,6 +2458,7 @@ def modifier_vente(
             data["prix_unitaire_kg"],
             data["montant_total"],
             data["commentaire"],
+            data["paiement_effectue"],
             vente["id"],
         ),
     )

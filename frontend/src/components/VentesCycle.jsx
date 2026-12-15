@@ -41,6 +41,7 @@ const FORMULAIRE_VIDE = {
   poids_kg: '',
   prix_unitaire_kg: '',
   commentaire: '',
+  paiement_effectue: false,
 };
 
 const STATUTS = {
@@ -61,6 +62,7 @@ function FormulaireVente({ vente, cycleId, onClose, onEnregistre }) {
           poids_kg: vente.poids_kg,
           prix_unitaire_kg: vente.prix_unitaire_kg,
           commentaire: vente.commentaire || '',
+          paiement_effectue: Boolean(vente.paiement_effectue),
         }
       : FORMULAIRE_VIDE,
   );
@@ -89,6 +91,7 @@ function FormulaireVente({ vente, cycleId, onClose, onEnregistre }) {
         poids_kg: Number(formulaire.poids_kg),
         prix_unitaire_kg: Number(formulaire.prix_unitaire_kg),
         commentaire: formulaire.commentaire,
+        paiement_effectue: formulaire.paiement_effectue ? 1 : 0,
       };
       if (vente) {
         await api.put(`/ventes/${vente.id}`, charge);
@@ -199,6 +202,25 @@ function FormulaireVente({ vente, cycleId, onClose, onEnregistre }) {
           placeholder="Lot 1, camion du matin…"
         />
       </Field>
+
+      <label
+        htmlFor="vente-paiement"
+        className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-4 py-3"
+      >
+        <input
+          id="vente-paiement"
+          type="checkbox"
+          className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+          checked={formulaire.paiement_effectue}
+          onChange={(event) =>
+            setFormulaire((actuel) => ({
+              ...actuel,
+              paiement_effectue: event.target.checked,
+            }))
+          }
+        />
+        <span className="text-sm font-medium text-slate-800">Paiement effectué</span>
+      </label>
 
       <div className="rounded-xl bg-brand-50 px-4 py-3">
         <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">
@@ -446,6 +468,7 @@ export default function VentesCycle({ cycleId, cycle, synthese, onRafraichir }) 
                   <th className="th text-right">Poids</th>
                   <th className="th text-right">Prix/kg</th>
                   <th className="th text-right">Montant</th>
+                  <th className="th text-center">Paiement</th>
                   <th className="th text-right">Actions</th>
                 </tr>
               </thead>
@@ -482,6 +505,11 @@ export default function VentesCycle({ cycleId, cycle, synthese, onRafraichir }) 
                       </td>
                       <td className="td whitespace-nowrap text-right font-semibold text-slate-900">
                         {formatMontant(vente.montant_total, settings)}
+                      </td>
+                      <td className="td whitespace-nowrap text-center">
+                        <Badge tone={vente.paiement_effectue ? 'success' : 'warning'}>
+                          {vente.paiement_effectue ? 'Payé' : 'Non payé'}
+                        </Badge>
                       </td>
                       <td className="td">
                         <div className="flex justify-end gap-1">
@@ -529,6 +557,7 @@ export default function VentesCycle({ cycleId, cycle, synthese, onRafraichir }) 
                   <td className="td text-right font-bold text-slate-900">
                     {formatMontant(reel?.chiffre_affaires, settings)}
                   </td>
+                  <td className="td" />
                   <td className="td" />
                 </tr>
               </tfoot>
