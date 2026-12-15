@@ -325,6 +325,17 @@ CREATE TABLE IF NOT EXISTS ventes (
 
 CREATE INDEX IF NOT EXISTS idx_ventes_cycle ON ventes(cycle_id);
 
+CREATE TABLE IF NOT EXISTS simulation_references (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  categorie TEXT NOT NULL,
+  unite TEXT DEFAULT '',
+  nombre REAL NOT NULL DEFAULT 0,
+  prix_unitaire REAL NOT NULL DEFAULT 0,
+  observation TEXT,
+  fixe INTEGER NOT NULL DEFAULT 0,
+  ordre INTEGER DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   devise TEXT DEFAULT 'MGA',
@@ -506,10 +517,17 @@ def assurer_colonnes_settings() -> None:
         exec_script("ALTER TABLE settings ADD COLUMN marge_cible REAL DEFAULT 20.0")
     if "poids_moyen_j45_kg" not in colonnes:
         exec_script("ALTER TABLE settings ADD COLUMN poids_moyen_j45_kg REAL DEFAULT 2.5")
+    if "simulation_poussins_reference" not in colonnes:
+        exec_script(
+            "ALTER TABLE settings ADD COLUMN simulation_poussins_reference INTEGER DEFAULT 500"
+        )
 
     exec_script("UPDATE settings SET marge_cible = 20.0 WHERE marge_cible IS NULL")
     exec_script(
         "UPDATE settings SET poids_moyen_j45_kg = 2.5 WHERE poids_moyen_j45_kg IS NULL"
+    )
+    exec_script(
+        "UPDATE settings SET simulation_poussins_reference = 500 WHERE simulation_poussins_reference IS NULL"
     )
 
 
@@ -1134,6 +1152,206 @@ def dashboard(_: dict = Depends(session_requise)):
             "charges_par_categorie": charges_par_categorie,
         }
     )
+
+
+# --------------------------------------------------------------------------
+# Simulation des dépenses
+# --------------------------------------------------------------------------
+
+
+SIMULATION_POUSSINS_DEFAUT = 500
+
+DONNEES_SIMULATION_DEFAUT: list[dict[str, Any]] = [
+    {"categorie": "Poussins", "unite": "poussins", "nombre": 500.0, "prix_unitaire": 4500.0, "observation": "Prix d’achat (base 500 poussins)", "fixe": 0},
+    {"categorie": "Finition", "unite": "kg", "nombre": 1250.0, "prix_unitaire": 3600.0, "observation": "1250 kg dont 3600Ar/kg · base 500 poussins", "fixe": 0},
+    {"categorie": "Demmarrage", "unite": "kg", "nombre": 950.0, "prix_unitaire": 3800.0, "observation": "950 kg dont 3800Ar/kg · base 500 poussins", "fixe": 0},
+    {"categorie": "Chick Care", "unite": "kg", "nombre": 80.0, "prix_unitaire": 7000.0, "observation": "80 kg dont 7000Ar/Kg · base 500 poussins", "fixe": 0},
+    {"categorie": "Charbon", "unite": "gony", "nombre": 8.0, "prix_unitaire": 35000.0, "observation": "8 gony dont 35000Ar/gony · base 500 poussins", "fixe": 0},
+    {"categorie": "Main d’œuvre", "unite": "forfait", "nombre": 1.0, "prix_unitaire": 165500.0, "observation": "9 dépenses regroupées · base 500 poussins", "fixe": 1},
+    {"categorie": "Biovit", "unite": "kg", "nombre": 1.0, "prix_unitaire": 80000.0, "observation": "1Kg dont 80000Ar/kg · base 500 poussins", "fixe": 0},
+    {"categorie": "Ashiboost", "unite": "g", "nombre": 500.0, "prix_unitaire": 150.0, "observation": "500g dont 15000Ar/100g · base 500 poussins", "fixe": 0},
+    {"categorie": "Anticoccidien", "unite": "g", "nombre": 300.0, "prix_unitaire": 220.0, "observation": "300g dont 22000Ar/100g · base 500 poussins", "fixe": 0},
+    {"categorie": "Taimbakona", "unite": "gony", "nombre": 12.0, "prix_unitaire": 3000.0, "observation": "12 gony dont 3000Ar/gony · base 500 poussins", "fixe": 0},
+    {"categorie": "Autre", "unite": "", "nombre": 4.0, "prix_unitaire": 6000.0, "observation": "Vovoka charbon 6000*4 · base 500 poussins", "fixe": 0},
+    {"categorie": "Transport", "unite": "", "nombre": 4.0, "prix_unitaire": 1500.0, "observation": "Nibata gona 1500*4 · base 500 poussins", "fixe": 0},
+]
+
+
+def _enregistrer_lignes_simulation() -> None:
+    with transaction():
+        executer("DELETE FROM simulation_references")
+        for ordre, ligne in enumerate(DONNEES_SIMULATION_DEFAUT):
+            executer(
+                """INSERT INTO simulation_references
+                     (categorie, unite, nombre, prix_unitaire, observation, fixe, ordre)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    ligne["categorie"],
+                    ligne["unite"],
+                    ligne["nombre"],
+                    ligne["prix_unitaire"],
+                    ligne["observation"],
+                    ligne["fixe"],
+                    ordre,
+                ),
+            )
+        executer(
+            "UPDATE settings SET simulation_poussins_reference = ? WHERE id = 1",
+            (SIMULATION_POUSSINS_DEFAUT,),
+        )
+
+
+def initialiser_simulation() -> None:
+    """Initialise les références de simulation avec la base par défaut."""
+    total = (q1("SELECT COUNT(*) AS total FROM simulation_references") or {}).get("total", 0)
+    if total:
+        return
+    _enregistrer_lignes_simulation()
+
+
+initialiser_simulation()
+
+
+def _simulation_reponse() -> dict[str, Any]:
+    settings = get_settings()
+    poussins_reference = int(settings.get("simulation_poussins_reference") or 500)
+    lignes = []
+    for ligne in q("SELECT * FROM simulation_references ORDER BY ordre, id"):
+        nombre = float(ligne["nombre"] or 0)
+        prix_unitaire = float(ligne["prix_unitaire"] or 0)
+        lignes.append(
+            {
+                "id": ligne["id"],
+                "categorie": ligne["categorie"],
+                "mode": "quantite",
+                "unite": ligne["unite"] or "",
+                "nombre_base": nombre,
+                "prix_unitaire_base": prix_unitaire,
+                "total_base": round(nombre * prix_unitaire, 2),
+                "observation": ligne["observation"] or "",
+                "fixe": bool(ligne["fixe"]),
+            }
+        )
+    return {
+        "poussins_reference": poussins_reference,
+        "lignes": lignes,
+        "total_base": round(sum(ligne["total_base"] for ligne in lignes), 2),
+    }
+
+
+@app.get("/api/simulation/depenses")
+def simulation_depenses(_: dict = Depends(session_requise)):
+    """Références de simulation persistées, prêtes à être mises à l'échelle."""
+    return reponse(_simulation_reponse())
+
+
+@app.put("/api/simulation/references/{reference_id}")
+def modifier_reference_simulation(
+    reference_id: str,
+    body: dict | None = Body(default=None),
+    _: dict = Depends(ecriture_requise),
+):
+    reference = q1("SELECT * FROM simulation_references WHERE id = ?", (reference_id,))
+    if not reference:
+        return erreur("Ligne de simulation introuvable.", 404)
+
+    donnees = corps_json(body)
+    if "nombre" in donnees:
+        nombre = to_number(donnees.get("nombre"))
+        if nombre is None or nombre < 0:
+            return erreur("Le nombre doit être positif.", 400)
+    else:
+        nombre = float(reference["nombre"] or 0)
+
+    if "prix_unitaire" in donnees:
+        prix_unitaire = to_number(donnees.get("prix_unitaire"))
+        if prix_unitaire is None or prix_unitaire < 0:
+            return erreur("Le prix unitaire doit être positif.", 400)
+    else:
+        prix_unitaire = float(reference["prix_unitaire"] or 0)
+
+    if "categorie" in donnees:
+        categorie = str(donnees.get("categorie") or "").strip()
+        if not categorie:
+            return erreur("Le nom de la catégorie est obligatoire.", 400)
+    else:
+        categorie = reference["categorie"]
+
+    if "unite" in donnees:
+        unite = str(donnees.get("unite") or "").strip()
+    else:
+        unite = reference.get("unite") or ""
+
+    observation = (
+        str(donnees.get("observation")).strip()
+        if donnees.get("observation") is not None
+        else (reference.get("observation") or "")
+    ) or None
+    if "fixe" in donnees:
+        fixe = 1 if bool(donnees.get("fixe")) else 0
+    else:
+        fixe = int(reference.get("fixe") or 0)
+
+    executer(
+        """UPDATE simulation_references
+           SET categorie = ?, unite = ?, nombre = ?, prix_unitaire = ?, observation = ?, fixe = ?
+           WHERE id = ?""",
+        (categorie, unite, nombre, prix_unitaire, observation, fixe, reference["id"]),
+    )
+    return reponse(_simulation_reponse())
+
+
+@app.post("/api/simulation/references")
+def ajouter_reference_simulation(
+    body: dict | None = Body(default=None),
+    _: dict = Depends(ecriture_requise),
+):
+    donnees = corps_json(body)
+    categorie = str(donnees.get("categorie") or "").strip()
+    if not categorie:
+        return erreur("Le nom de la catégorie est obligatoire.", 400)
+
+    nombre = to_number(donnees.get("nombre") if donnees.get("nombre") is not None else 0)
+    if nombre is None or nombre < 0:
+        return erreur("Le nombre doit être positif.", 400)
+
+    prix_unitaire = to_number(
+        donnees.get("prix_unitaire") if donnees.get("prix_unitaire") is not None else 0
+    )
+    if prix_unitaire is None or prix_unitaire < 0:
+        return erreur("Le prix unitaire doit être positif.", 400)
+
+    unite = str(donnees.get("unite") or "").strip()
+    observation = str(donnees.get("observation") or "").strip() or None
+    fixe = 1 if bool(donnees.get("fixe")) else 0
+    ordre = (
+        q1("SELECT COALESCE(MAX(ordre), -1) + 1 AS suivant FROM simulation_references") or {}
+    ).get("suivant", 0)
+
+    executer(
+        """INSERT INTO simulation_references
+             (categorie, unite, nombre, prix_unitaire, observation, fixe, ordre)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (categorie, unite, nombre, prix_unitaire, observation, fixe, ordre),
+    )
+    return reponse(_simulation_reponse())
+
+
+@app.delete("/api/simulation/references/{reference_id}")
+def supprimer_reference_simulation(
+    reference_id: str, _: dict = Depends(ecriture_requise)
+):
+    reference = q1("SELECT * FROM simulation_references WHERE id = ?", (reference_id,))
+    if not reference:
+        return erreur("Ligne de simulation introuvable.", 404)
+    executer("DELETE FROM simulation_references WHERE id = ?", (reference["id"],))
+    return reponse(_simulation_reponse())
+
+
+@app.post("/api/simulation/references/reinitialiser")
+def reinitialiser_references_simulation(_: dict = Depends(ecriture_requise)):
+    _enregistrer_lignes_simulation()
+    return reponse(_simulation_reponse())
 
 
 # --------------------------------------------------------------------------

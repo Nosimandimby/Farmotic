@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Calculator,
   Coins,
   Database,
   Download,
@@ -40,6 +41,7 @@ import {
   Tabs,
 } from '../components/ui.jsx';
 import { formatMontant } from '../lib/format.js';
+import ReferencesSimulation from '../components/ReferencesSimulation.jsx';
 
 const FORMULAIRE_VIDE = {
   nom: '',
@@ -444,6 +446,7 @@ export default function Parametres() {
         items={[
           { value: 'suivi', label: 'Paramètres de suivi', icon: ListChecks },
           { value: 'preferences', label: 'Préférences', icon: SlidersHorizontal },
+          { value: 'simulation', label: 'Simulation', icon: Calculator },
           ...(estAdmin
             ? [{ value: 'sauvegarde', label: 'Sauvegarde', icon: Database }]
             : []),
@@ -760,6 +763,12 @@ export default function Parametres() {
               </p>
             </div>
           </Card>
+        </div>
+      )}
+
+      {onglet === 'simulation' && (
+        <div className="mt-5">
+          <ReferencesSimulation />
         </div>
       )}
 

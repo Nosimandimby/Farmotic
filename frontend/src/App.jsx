@@ -8,6 +8,7 @@ import Dashboard from './pages/Dashboard.jsx';
 import Cycles from './pages/Cycles.jsx';
 import CycleDetail from './pages/CycleDetail.jsx';
 import References from './pages/References.jsx';
+import Simulation from './pages/Simulation.jsx';
 import Parametres from './pages/Parametres.jsx';
 import Utilisateurs from './pages/Utilisateurs.jsx';
 import { Loading } from './components/ui.jsx';
@@ -68,6 +69,7 @@ export default function App() {
               <Route path="cycles" element={<Cycles />} />
               <Route path="cycles/:id" element={<CycleDetail />} />
               <Route path="references" element={<References />} />
+              <Route path="simulation" element={<Simulation />} />
               <Route path="parametres" element={<Parametres />} />
               <Route
                 path="utilisateurs"

@@ -1,0 +1,427 @@
+import { useEffect, useState } from 'react';
+import { Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { api } from '../api.js';
+import { useSettings } from '../context/SettingsContext.jsx';
+import { useToast } from './Toast.jsx';
+import useOnlineStatus, {
+  MESSAGE_INDISPONIBLE_HORS_LIGNE,
+} from '../hooks/useOnlineStatus.js';
+import usePeutModifier, { MESSAGE_LECTURE_SEULE } from '../hooks/usePermissions.js';
+import { Button, Card, EmptyState, Loading } from './ui.jsx';
+import { formatMontant, formatNombre } from '../lib/format.js';
+
+function versLignes(simulation) {
+  return (simulation?.lignes || []).map((ligne) => ({
+    id: ligne.id,
+    categorie: ligne.categorie,
+    unite: ligne.unite || '',
+    nombre: Number(ligne.nombre_base) || 0,
+    prixUnitaire: Number(ligne.prix_unitaire_base) || 0,
+    observation: ligne.observation || '',
+    fixe: Boolean(ligne.fixe),
+  }));
+}
+
+const LIGNE_VIDE = {
+  categorie: '',
+  unite: '',
+  nombre: 0,
+  prixUnitaire: 0,
+  observation: '',
+  fixe: false,
+};
+
+export default function ReferencesSimulation() {
+  const { settings } = useSettings();
+  const toast = useToast();
+  const isOnline = useOnlineStatus();
+  const peutModifier = usePeutModifier();
+
+  const [simulation, setSimulation] = useState(null);
+  const [lignes, setLignes] = useState([]);
+  const [chargement, setChargement] = useState(true);
+  const [traitement, setTraitement] = useState(false);
+  const [ajout, setAjout] = useState(LIGNE_VIDE);
+
+  useEffect(() => {
+    let actif = true;
+    api
+      .get('/simulation/depenses')
+      .then((data) => {
+        if (!actif) return;
+        setSimulation(data);
+        setLignes(versLignes(data));
+      })
+      .catch((error) => {
+        if (actif) toast(error.message, 'error');
+      })
+      .finally(() => {
+        if (actif) setChargement(false);
+      });
+    return () => {
+      actif = false;
+    };
+  }, []);
+
+  const lireSimulation = (data) => {
+    setSimulation(data);
+    setLignes(versLignes(data));
+  };
+
+  const modifier = (id, champ, valeur) => {
+    setLignes((actuelles) =>
+      actuelles.map((ligne) => (ligne.id === id ? { ...ligne, [champ]: valeur } : ligne)),
+    );
+  };
+
+  const enregistrer = async (ligne) => {
+    if (!isOnline || !peutModifier) return;
+    if (!String(ligne.categorie || '').trim()) {
+      toast('Le nom de la catégorie est obligatoire.', 'error');
+      return;
+    }
+    try {
+      const data = await api.put(`/simulation/references/${ligne.id}`, {
+        categorie: ligne.categorie,
+        unite: ligne.unite,
+        nombre: Number(ligne.nombre) || 0,
+        prix_unitaire: Number(ligne.prixUnitaire) || 0,
+        observation: ligne.observation,
+        fixe: ligne.fixe,
+      });
+      lireSimulation(data);
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  };
+
+  const ajouter = async (event) => {
+    event.preventDefault();
+    if (!isOnline || !peutModifier) return;
+    if (!ajout.categorie.trim()) {
+      toast('Le nom de la catégorie est obligatoire.', 'error');
+      return;
+    }
+    setTraitement(true);
+    try {
+      const data = await api.post('/simulation/references', {
+        categorie: ajout.categorie,
+        unite: ajout.unite,
+        nombre: Number(ajout.nombre) || 0,
+        prix_unitaire: Number(ajout.prixUnitaire) || 0,
+        observation: ajout.observation,
+        fixe: ajout.fixe,
+      });
+      lireSimulation(data);
+      setAjout(LIGNE_VIDE);
+      toast('Catégorie ajoutée.');
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setTraitement(false);
+    }
+  };
+
+  const supprimer = async (ligne) => {
+    if (!isOnline || !peutModifier) return;
+    try {
+      const data = await api.del(`/simulation/references/${ligne.id}`);
+      lireSimulation(data);
+      toast('Ligne supprimée.');
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  };
+
+  const reinitialiser = async () => {
+    if (!isOnline || !peutModifier) return;
+    setTraitement(true);
+    try {
+      const data = await api.post('/simulation/references/reinitialiser');
+      lireSimulation(data);
+      toast('Base par défaut rechargée.');
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setTraitement(false);
+    }
+  };
+
+  if (chargement) return <Loading />;
+
+  const modifiable = isOnline && peutModifier;
+  const poussinsReference = Number(simulation?.poussins_reference) || 0;
+  const raisonDesactive =
+    !isOnline ? MESSAGE_INDISPONIBLE_HORS_LIGNE : !peutModifier ? MESSAGE_LECTURE_SEULE : '';
+
+  return (
+    <Card>
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-100 px-5 py-4">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900">
+            Références de simulation des dépenses
+          </h2>
+          <p className="text-xs text-slate-500">
+            Base par défaut : {formatNombre(poussinsReference, 0)} poussins. Les modifications sont
+            enregistrées et utilisées par le tableau de bord et la page Simulation.
+          </p>
+        </div>
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={RotateCcw}
+          onClick={reinitialiser}
+          disabled={!modifiable || traitement}
+          title={raisonDesactive || 'Recharger la base par défaut'}
+        >
+          {traitement ? 'Réinitialisation…' : 'Réinitialiser depuis la base'}
+        </Button>
+      </div>
+      <div className="card-pad">
+        {lignes.length === 0 ? (
+          <EmptyState
+            icon={RotateCcw}
+            title="Aucune référence"
+            description="Réinitialisez les références depuis la base par défaut pour commencer."
+            action={
+              <Button icon={RotateCcw} onClick={reinitialiser} disabled={!modifiable}>
+                Réinitialiser depuis la base
+              </Button>
+            }
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1080px] text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <th className="px-3 py-2.5 font-semibold">Catégorie</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">Nombre</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">Prix unitaire</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">Total</th>
+                  <th className="px-3 py-2.5 font-semibold">Observation</th>
+                  <th className="px-3 py-2.5 text-center font-semibold">Fixe</th>
+                  <th className="px-3 py-2.5 font-semibold">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {lignes.map((ligne) => (
+                  <tr key={ligne.id} className="border-b border-slate-100 last:border-0">
+                    <td className="px-3 py-2.5">
+                      <input
+                        type="text"
+                        className="input min-w-[160px] px-2 py-1 font-medium"
+                        value={ligne.categorie}
+                        disabled={!modifiable}
+                        onChange={(event) => modifier(ligne.id, 'categorie', event.target.value)}
+                        onBlur={() => enregistrer(ligne)}
+                        aria-label={`Catégorie pour la ligne ${ligne.id}`}
+                      />
+                    </td>
+                    <td className="px-3 py-2.5 text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          className="input w-24 px-2 py-1 text-right"
+                          value={ligne.nombre}
+                          disabled={!modifiable}
+                          onChange={(event) =>
+                            modifier(
+                              ligne.id,
+                              'nombre',
+                              Math.max(0, Number(event.target.value) || 0),
+                            )
+                          }
+                          onBlur={() => enregistrer(ligne)}
+                          aria-label={`Nombre pour ${ligne.categorie}`}
+                        />
+                        <input
+                          type="text"
+                          className="input w-20 px-2 py-1 text-xs"
+                          value={ligne.unite}
+                          disabled={!modifiable}
+                          onChange={(event) => modifier(ligne.id, 'unite', event.target.value)}
+                          onBlur={() => enregistrer(ligne)}
+                          aria-label={`Unité pour ${ligne.categorie}`}
+                          placeholder="unité"
+                        />
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5 text-right">
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        className="input w-32 px-2 py-1 text-right"
+                        value={ligne.prixUnitaire}
+                        disabled={!modifiable}
+                        onChange={(event) =>
+                          modifier(
+                            ligne.id,
+                            'prixUnitaire',
+                            Math.max(0, Number(event.target.value) || 0),
+                          )
+                        }
+                        onBlur={() => enregistrer(ligne)}
+                        aria-label={`Prix unitaire pour ${ligne.categorie}`}
+                      />
+                    </td>
+                    <td className="px-3 py-2.5 text-right font-semibold text-slate-900">
+                      {formatMontant(ligne.nombre * ligne.prixUnitaire, settings)}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <input
+                        type="text"
+                        className="input min-w-[200px] px-2 py-1 text-xs"
+                        value={ligne.observation}
+                        disabled={!modifiable}
+                        onChange={(event) => modifier(ligne.id, 'observation', event.target.value)}
+                        onBlur={() => enregistrer(ligne)}
+                        aria-label={`Observation pour ${ligne.categorie}`}
+                      />
+                    </td>
+                    <td className="px-3 py-2.5 text-center">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-brand-600"
+                        checked={ligne.fixe}
+                        disabled={!modifiable}
+                        onChange={(event) => {
+                          const fixe = event.target.checked;
+                          modifier(ligne.id, 'fixe', fixe);
+                          enregistrer({ ...ligne, fixe });
+                        }}
+                        aria-label={`Charge fixe pour ${ligne.categorie}`}
+                        title="Ne pas faire varier cette charge avec le nombre de poussins"
+                      />
+                    </td>
+                    <td className="px-3 py-2.5 text-right">
+                      <button
+                        type="button"
+                        onClick={() => supprimer(ligne)}
+                        disabled={!modifiable}
+                        className="btn-icon text-rose-600 hover:bg-rose-50 disabled:opacity-40"
+                        aria-label={`Supprimer ${ligne.categorie}`}
+                        title={raisonDesactive || 'Supprimer la ligne'}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <form
+          onSubmit={ajouter}
+          className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4"
+        >
+          <h3 className="text-sm font-semibold text-slate-900">Ajouter une catégorie</h3>
+          <div className="mt-3 flex flex-wrap items-end gap-3">
+            <div>
+              <label htmlFor="simulation-nouvelle-categorie" className="label">
+                Catégorie
+              </label>
+              <input
+                id="simulation-nouvelle-categorie"
+                type="text"
+                className="input w-44"
+                value={ajout.categorie}
+                disabled={!modifiable}
+                onChange={(event) => setAjout({ ...ajout, categorie: event.target.value })}
+                placeholder="Ex. Vitamines"
+              />
+            </div>
+            <div>
+              <label htmlFor="simulation-nouvelle-unite" className="label">
+                Unité
+              </label>
+              <input
+                id="simulation-nouvelle-unite"
+                type="text"
+                className="input w-24"
+                value={ajout.unite}
+                disabled={!modifiable}
+                onChange={(event) => setAjout({ ...ajout, unite: event.target.value })}
+                placeholder="kg"
+              />
+            </div>
+            <div>
+              <label htmlFor="simulation-nouveau-nombre" className="label">
+                Nombre
+              </label>
+              <input
+                id="simulation-nouveau-nombre"
+                type="number"
+                min="0"
+                step="any"
+                className="input w-28"
+                value={ajout.nombre}
+                disabled={!modifiable}
+                onChange={(event) =>
+                  setAjout({ ...ajout, nombre: Math.max(0, Number(event.target.value) || 0) })
+                }
+              />
+            </div>
+            <div>
+              <label htmlFor="simulation-nouveau-prix" className="label">
+                Prix unitaire
+              </label>
+              <input
+                id="simulation-nouveau-prix"
+                type="number"
+                min="0"
+                step="any"
+                className="input w-32"
+                value={ajout.prixUnitaire}
+                disabled={!modifiable}
+                onChange={(event) =>
+                  setAjout({
+                    ...ajout,
+                    prixUnitaire: Math.max(0, Number(event.target.value) || 0),
+                  })
+                }
+              />
+            </div>
+            <div>
+              <label htmlFor="simulation-nouvelle-observation" className="label">
+                Observation
+              </label>
+              <input
+                id="simulation-nouvelle-observation"
+                type="text"
+                className="input w-56"
+                value={ajout.observation}
+                disabled={!modifiable}
+                onChange={(event) => setAjout({ ...ajout, observation: event.target.value })}
+              />
+            </div>
+            <label className="flex items-center gap-2 pb-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-brand-600"
+                checked={ajout.fixe}
+                disabled={!modifiable}
+                onChange={(event) => setAjout({ ...ajout, fixe: event.target.checked })}
+              />
+              Fixe
+            </label>
+            <Button
+              type="submit"
+              icon={Plus}
+              disabled={!modifiable || traitement}
+              title={raisonDesactive || 'Ajouter la catégorie'}
+            >
+              Ajouter
+            </Button>
+          </div>
+        </form>
+      </div>
+    </Card>
+  );
+}
