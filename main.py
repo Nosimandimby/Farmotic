@@ -521,6 +521,18 @@ def assurer_colonnes_settings() -> None:
         exec_script(
             "ALTER TABLE settings ADD COLUMN simulation_poussins_reference INTEGER DEFAULT 500"
         )
+    if "simulation_taux_mortalite_cible" not in colonnes:
+        exec_script(
+            "ALTER TABLE settings ADD COLUMN simulation_taux_mortalite_cible REAL DEFAULT 5.0"
+        )
+    if "simulation_poids_moyen_terme_kg" not in colonnes:
+        exec_script(
+            "ALTER TABLE settings ADD COLUMN simulation_poids_moyen_terme_kg REAL DEFAULT 2.5"
+        )
+    if "simulation_prix_vente_kg" not in colonnes:
+        exec_script(
+            "ALTER TABLE settings ADD COLUMN simulation_prix_vente_kg REAL DEFAULT 11000.0"
+        )
 
     exec_script("UPDATE settings SET marge_cible = 20.0 WHERE marge_cible IS NULL")
     exec_script(
@@ -528,6 +540,15 @@ def assurer_colonnes_settings() -> None:
     )
     exec_script(
         "UPDATE settings SET simulation_poussins_reference = 500 WHERE simulation_poussins_reference IS NULL"
+    )
+    exec_script(
+        "UPDATE settings SET simulation_taux_mortalite_cible = 5.0 WHERE simulation_taux_mortalite_cible IS NULL"
+    )
+    exec_script(
+        "UPDATE settings SET simulation_poids_moyen_terme_kg = 2.5 WHERE simulation_poids_moyen_terme_kg IS NULL"
+    )
+    exec_script(
+        "UPDATE settings SET simulation_prix_vente_kg = 11000.0 WHERE simulation_prix_vente_kg IS NULL"
     )
 
 
@@ -1160,6 +1181,11 @@ def dashboard(_: dict = Depends(session_requise)):
 
 
 SIMULATION_POUSSINS_DEFAUT = 500
+SIMULATION_CA_DEFAUT = {
+    "taux_mortalite_cible": 5.0,
+    "poids_moyen_terme_kg": 2.5,
+    "prix_vente_kg": 11000.0,
+}
 
 DONNEES_SIMULATION_DEFAUT: list[dict[str, Any]] = [
     {"categorie": "Poussins", "unite": "poussins", "nombre": 500.0, "prix_unitaire": 4500.0, "observation": "Prix d’achat (base 500 poussins)", "fixe": 0},
@@ -1196,8 +1222,18 @@ def _enregistrer_lignes_simulation() -> None:
                 ),
             )
         executer(
-            "UPDATE settings SET simulation_poussins_reference = ? WHERE id = 1",
-            (SIMULATION_POUSSINS_DEFAUT,),
+            """UPDATE settings
+                  SET simulation_poussins_reference = ?,
+                      simulation_taux_mortalite_cible = ?,
+                      simulation_poids_moyen_terme_kg = ?,
+                      simulation_prix_vente_kg = ?
+                WHERE id = 1""",
+            (
+                SIMULATION_POUSSINS_DEFAUT,
+                SIMULATION_CA_DEFAUT["taux_mortalite_cible"],
+                SIMULATION_CA_DEFAUT["poids_moyen_terme_kg"],
+                SIMULATION_CA_DEFAUT["prix_vente_kg"],
+            ),
         )
 
 
@@ -1210,6 +1246,23 @@ def initialiser_simulation() -> None:
 
 
 initialiser_simulation()
+
+
+def _chiffre_affaire_simulation(settings: dict[str, Any]) -> dict[str, float]:
+    taux = settings.get("simulation_taux_mortalite_cible")
+    poids = settings.get("simulation_poids_moyen_terme_kg")
+    prix = settings.get("simulation_prix_vente_kg")
+    return {
+        "taux_mortalite_cible": (
+            SIMULATION_CA_DEFAUT["taux_mortalite_cible"] if taux is None else float(taux)
+        ),
+        "poids_moyen_terme_kg": (
+            SIMULATION_CA_DEFAUT["poids_moyen_terme_kg"] if poids is None else float(poids)
+        ),
+        "prix_vente_kg": (
+            SIMULATION_CA_DEFAUT["prix_vente_kg"] if prix is None else float(prix)
+        ),
+    }
 
 
 def _simulation_reponse() -> dict[str, Any]:
@@ -1234,6 +1287,7 @@ def _simulation_reponse() -> dict[str, Any]:
         )
     return {
         "poussins_reference": poussins_reference,
+        "chiffre_affaire": _chiffre_affaire_simulation(settings),
         "lignes": lignes,
         "total_base": round(sum(ligne["total_base"] for ligne in lignes), 2),
     }
@@ -1351,6 +1405,42 @@ def supprimer_reference_simulation(
 @app.post("/api/simulation/references/reinitialiser")
 def reinitialiser_references_simulation(_: dict = Depends(ecriture_requise)):
     _enregistrer_lignes_simulation()
+    return reponse(_simulation_reponse())
+
+
+@app.put("/api/simulation/chiffre-affaire")
+def modifier_chiffre_affaire_simulation(
+    body: dict | None = Body(default=None),
+    _: dict = Depends(ecriture_requise),
+):
+    settings = get_settings()
+    actuel = _chiffre_affaire_simulation(settings)
+    donnees = corps_json(body)
+
+    taux = to_number(
+        donnees.get("taux_mortalite_cible", actuel["taux_mortalite_cible"])
+    )
+    if taux is None or taux < 0 or taux > 100:
+        return erreur("Le taux de mortalité cible doit être compris entre 0 et 100 %.", 400)
+
+    poids = to_number(
+        donnees.get("poids_moyen_terme_kg", actuel["poids_moyen_terme_kg"])
+    )
+    if poids is None or poids <= 0 or poids > 20:
+        return erreur("Le poids moyen à terme doit être compris entre 0 et 20 kg.", 400)
+
+    prix = to_number(donnees.get("prix_vente_kg", actuel["prix_vente_kg"]))
+    if prix is None or prix < 0:
+        return erreur("Le prix de vente par kg doit être positif.", 400)
+
+    executer(
+        """UPDATE settings
+              SET simulation_taux_mortalite_cible = ?,
+                  simulation_poids_moyen_terme_kg = ?,
+                  simulation_prix_vente_kg = ?
+            WHERE id = 1""",
+        (taux, poids, prix),
+    )
     return reponse(_simulation_reponse())
 
 

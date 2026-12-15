@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Pencil, Scale, Wallet } from 'lucide-react';
+import { Pencil, Scale, TrendingUp, Wallet } from 'lucide-react';
 import { api } from '../api.js';
 import { useSettings } from '../context/SettingsContext.jsx';
 import {
@@ -70,6 +70,16 @@ export default function Simulation() {
   );
   const total = lignes.reduce((somme, ligne) => somme + ligne.total, 0);
 
+  const caParams = simulation?.chiffre_affaire || {};
+  const tauxMortalite = Math.min(100, Math.max(0, Number(caParams.taux_mortalite_cible) || 0));
+  const poidsMoyenTerme = Number(caParams.poids_moyen_terme_kg) || 0;
+  const prixVenteKg = Number(caParams.prix_vente_kg) || 0;
+  const pouletsVendus = nombreCible * (1 - tauxMortalite / 100);
+  const poidsTotalKg = pouletsVendus * poidsMoyenTerme;
+  const chiffreAffaires = poidsTotalKg * prixVenteKg;
+  const benefice = chiffreAffaires - total;
+  const marge = chiffreAffaires > 0 ? (benefice / chiffreAffaires) * 100 : null;
+
   if (chargement) return <Loading />;
   if (erreur) return <Alert tone="danger">{erreur}</Alert>;
 
@@ -89,7 +99,7 @@ export default function Simulation() {
         }
       />
 
-      <div className="mb-5 grid gap-4 sm:grid-cols-3">
+      <div className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard
           label="Nombre de poussins"
           value={formatNombre(nombreCible, 0)}
@@ -112,6 +122,20 @@ export default function Simulation() {
           hint="Total estimé / nombre de poussins"
           icon={Wallet}
           tone="sky"
+        />
+        <StatCard
+          label="Chiffre d’affaires"
+          value={formatMontant(chiffreAffaires, settings)}
+          hint={`Vente de ${formatNombre(pouletsVendus, 0)} poulets à terme`}
+          icon={TrendingUp}
+          tone="sky"
+        />
+        <StatCard
+          label="Bénéfice estimé"
+          value={formatMontant(benefice, settings)}
+          hint="Chiffre d’affaires − dépenses estimées"
+          icon={TrendingUp}
+          tone="violet"
         />
       </div>
 
@@ -196,6 +220,81 @@ export default function Simulation() {
                 </tfoot>
               </table>
             </div>
+          )}
+        </div>
+      </Card>
+
+      <Card className="mt-5">
+        <div className="border-b border-slate-100 px-5 py-4">
+          <h2 className="text-base font-semibold text-slate-900">
+            Chiffre d’affaires et bénéfice
+          </h2>
+          <p className="text-xs text-slate-500">
+            Estimation pour {formatNombre(nombreCible, 0)} poussins. Paramètres modifiables dans
+            Paramètres → Simulation.
+          </p>
+        </div>
+        <div className="card-pad">
+          <table className="w-full text-sm">
+            <tbody>
+              <tr className="border-b border-slate-100">
+                <td className="py-2.5 text-slate-600">Taux de mortalité cible</td>
+                <td className="py-2.5 text-right font-medium text-slate-900">
+                  {formatNombre(tauxMortalite, 2)} %
+                </td>
+              </tr>
+              <tr className="border-b border-slate-100">
+                <td className="py-2.5 text-slate-600">Poulets vendus</td>
+                <td className="py-2.5 text-right font-medium text-slate-900">
+                  {formatNombre(pouletsVendus, 2)} sujets
+                </td>
+              </tr>
+              <tr className="border-b border-slate-100">
+                <td className="py-2.5 text-slate-600">Poids moyen à terme</td>
+                <td className="py-2.5 text-right font-medium text-slate-900">
+                  {formatNombre(poidsMoyenTerme, 2)} kg
+                </td>
+              </tr>
+              <tr className="border-b border-slate-100">
+                <td className="py-2.5 text-slate-600">Poids vif total vendu</td>
+                <td className="py-2.5 text-right font-medium text-slate-900">
+                  {formatNombre(poidsTotalKg, 2)} kg
+                </td>
+              </tr>
+              <tr className="border-b border-slate-100">
+                <td className="py-2.5 text-slate-600">Prix de vente par kg</td>
+                <td className="py-2.5 text-right font-medium text-slate-900">
+                  {formatMontant(prixVenteKg, settings)}
+                </td>
+              </tr>
+              <tr className="border-b border-slate-100">
+                <td className="py-2.5 font-semibold text-slate-800">Chiffre d’affaires estimé</td>
+                <td className="py-2.5 text-right font-bold text-brand-800">
+                  {formatMontant(chiffreAffaires, settings)}
+                </td>
+              </tr>
+              <tr className="border-b border-slate-100">
+                <td className="py-2.5 text-slate-600">Dépenses estimées</td>
+                <td className="py-2.5 text-right font-medium text-slate-900">
+                  {formatMontant(total, settings)}
+                </td>
+              </tr>
+              <tr>
+                <td className="py-2.5 font-semibold text-slate-800">Bénéfice estimé</td>
+                <td
+                  className={`py-2.5 text-right font-bold ${
+                    benefice >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                  }`}
+                >
+                  {formatMontant(benefice, settings)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          {marge !== null && (
+            <p className="mt-3 text-xs text-slate-500">
+              Marge estimée : {formatNombre(marge, 2)} % du chiffre d’affaires.
+            </p>
           )}
         </div>
       </Card>

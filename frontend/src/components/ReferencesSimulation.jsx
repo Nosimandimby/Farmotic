@@ -31,6 +31,28 @@ const LIGNE_VIDE = {
   fixe: false,
 };
 
+const CA_DEFAUT = {
+  tauxMortaliteCible: 5,
+  poidsMoyenTerme: 2.5,
+  prixVenteKg: 11000,
+};
+
+function versCA(simulation) {
+  const ca = simulation?.chiffre_affaire || {};
+  return {
+    tauxMortaliteCible:
+      ca.taux_mortalite_cible !== undefined
+        ? Number(ca.taux_mortalite_cible)
+        : CA_DEFAUT.tauxMortaliteCible,
+    poidsMoyenTerme:
+      ca.poids_moyen_terme_kg !== undefined
+        ? Number(ca.poids_moyen_terme_kg)
+        : CA_DEFAUT.poidsMoyenTerme,
+    prixVenteKg:
+      ca.prix_vente_kg !== undefined ? Number(ca.prix_vente_kg) : CA_DEFAUT.prixVenteKg,
+  };
+}
+
 export default function ReferencesSimulation() {
   const { settings } = useSettings();
   const toast = useToast();
@@ -42,6 +64,7 @@ export default function ReferencesSimulation() {
   const [chargement, setChargement] = useState(true);
   const [traitement, setTraitement] = useState(false);
   const [ajout, setAjout] = useState(LIGNE_VIDE);
+  const [ca, setCa] = useState(CA_DEFAUT);
 
   useEffect(() => {
     let actif = true;
@@ -51,6 +74,7 @@ export default function ReferencesSimulation() {
         if (!actif) return;
         setSimulation(data);
         setLignes(versLignes(data));
+        setCa(versCA(data));
       })
       .catch((error) => {
         if (actif) toast(error.message, 'error');
@@ -66,6 +90,22 @@ export default function ReferencesSimulation() {
   const lireSimulation = (data) => {
     setSimulation(data);
     setLignes(versLignes(data));
+    setCa(versCA(data));
+  };
+
+  const enregistrerCA = async () => {
+    if (!isOnline || !peutModifier) return;
+    try {
+      const data = await api.put('/simulation/chiffre-affaire', {
+        taux_mortalite_cible: Number(ca.tauxMortaliteCible) || 0,
+        poids_moyen_terme_kg: Number(ca.poidsMoyenTerme) || 0,
+        prix_vente_kg: Number(ca.prixVenteKg) || 0,
+      });
+      setSimulation(data);
+      setCa(versCA(data));
+    } catch (error) {
+      toast(error.message, 'error');
+    }
   };
 
   const modifier = (id, champ, valeur) => {
@@ -155,6 +195,7 @@ export default function ReferencesSimulation() {
     !isOnline ? MESSAGE_INDISPONIBLE_HORS_LIGNE : !peutModifier ? MESSAGE_LECTURE_SEULE : '';
 
   return (
+    <div className="space-y-5">
     <Card>
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-100 px-5 py-4">
         <div>
@@ -423,5 +464,74 @@ export default function ReferencesSimulation() {
         </form>
       </div>
     </Card>
+
+    <Card>
+      <div className="border-b border-slate-100 px-5 py-4">
+        <h2 className="text-base font-semibold text-slate-900">
+          Paramètres du chiffre d’affaires et du bénéfice
+        </h2>
+        <p className="text-xs text-slate-500">
+          Paramètres indépendants des références de dépenses. Utilisés pour estimer le chiffre
+          d’affaires et le bénéfice dans la page Simulation.
+        </p>
+      </div>
+      <div className="card-pad">
+        <div className="flex flex-wrap items-end gap-4">
+          <div>
+            <label htmlFor="simulation-ca-mortalite" className="label">
+              Taux de mortalité cible (%)
+            </label>
+            <input
+              id="simulation-ca-mortalite"
+              type="number"
+              min="0"
+              max="100"
+              step="0.1"
+              className="input w-40"
+              value={ca.tauxMortaliteCible}
+              disabled={!modifiable}
+              onChange={(event) =>
+                setCa({ ...ca, tauxMortaliteCible: event.target.value })
+              }
+              onBlur={enregistrerCA}
+            />
+          </div>
+          <div>
+            <label htmlFor="simulation-ca-poids" className="label">
+              Poids moyen à terme (kg)
+            </label>
+            <input
+              id="simulation-ca-poids"
+              type="number"
+              min="0"
+              max="20"
+              step="0.01"
+              className="input w-40"
+              value={ca.poidsMoyenTerme}
+              disabled={!modifiable}
+              onChange={(event) => setCa({ ...ca, poidsMoyenTerme: event.target.value })}
+              onBlur={enregistrerCA}
+            />
+          </div>
+          <div>
+            <label htmlFor="simulation-ca-prix" className="label">
+              Prix de vente par kg
+            </label>
+            <input
+              id="simulation-ca-prix"
+              type="number"
+              min="0"
+              step="any"
+              className="input w-40"
+              value={ca.prixVenteKg}
+              disabled={!modifiable}
+              onChange={(event) => setCa({ ...ca, prixVenteKg: event.target.value })}
+              onBlur={enregistrerCA}
+            />
+          </div>
+        </div>
+      </div>
+    </Card>
+    </div>
   );
 }
