@@ -206,14 +206,14 @@ export default function Dashboard() {
           label="Effectif vivant"
           value={formatNombre(totaux.effectif_vivant, 0)}
           unite="sujets"
-          hint={`${formatNombre(totaux.poussins_actifs, 0)} poussins mis en place`}
+          hint={`${formatNombre(totaux.poussins_actifs, 0)} poussins mis en place · ${formatNombre(totaux.total_vendus, 0)} vendus`}
           icon={Bird}
           tone="sky"
         />
         <StatCard
           label="Mortalité moyenne"
           value={formatPourcentage(totaux.mortalite_moyenne)}
-          hint={`${formatNombre(totaux.total_morts, 0)} morts cumulés`}
+          hint={`${formatNombre(totaux.total_morts, 0)} morts cumulés · ${formatNombre(totaux.total_vendus, 0)} vendus`}
           icon={Activity}
           tone={totaux.mortalite_moyenne > (settings.seuil_mortalite_alerte || 5) ? 'rose' : 'amber'}
         />

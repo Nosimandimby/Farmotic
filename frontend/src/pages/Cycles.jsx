@@ -388,6 +388,10 @@ export default function Cycles() {
                       >
                         {formatPourcentage(cycle.stats.taux_mortalite)}
                       </span>
+                      <p className="text-xs text-slate-500">
+                        {formatNombre(cycle.stats.total_morts, 0)} morts ·{' '}
+                        {formatNombre(cycle.stats.total_vendus, 0)} vendus
+                      </p>
                     </td>
                     <td className="td">
                       {cycle.stats.poids_moyen !== null

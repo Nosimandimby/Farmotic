@@ -867,7 +867,7 @@ export default function CycleDetail() {
               label="Effectif vivant"
               value={formatNombre(stats.effectif_vivant, 0)}
               unite="sujets"
-              hint={`${formatNombre(stats.total_morts, 0)} morts cumulés`}
+              hint={`${formatNombre(stats.total_morts, 0)} morts cumulés · ${formatNombre(stats.total_vendus, 0)} vendus`}
               icon={Egg}
             />
             <StatCard

@@ -833,7 +833,16 @@ def get_cycle_stats(cycle: dict[str, Any]) -> dict[str, Any]:
         or {}
     ).get("total", 0) or 0
 
-    effectif_vivant = max(0, cycle["nombre_poussins"] - total_morts)
+    total_vendus = (
+        q1(
+            """SELECT COALESCE(SUM(nombre_poulets), 0) AS total FROM ventes
+               WHERE cycle_id = ?""",
+            (cycle["id"],),
+        )
+        or {}
+    ).get("total", 0) or 0
+
+    effectif_vivant = max(0, cycle["nombre_poussins"] - total_morts - total_vendus)
     taux_mortalite = (
         (total_morts / cycle["nombre_poussins"]) * 100 if cycle["nombre_poussins"] > 0 else 0
     )
@@ -931,6 +940,7 @@ def get_cycle_stats(cycle: dict[str, Any]) -> dict[str, Any]:
     return {
         "age_jours": age_jours,
         "total_morts": total_morts,
+        "total_vendus": total_vendus,
         "effectif_vivant": effectif_vivant,
         "taux_mortalite": taux_mortalite,
         "mortalite_alerte": taux_mortalite > seuil,
@@ -1088,6 +1098,7 @@ def dashboard(_: dict = Depends(session_requise)):
         "poussins_actifs": sum(cycle["nombre_poussins"] for cycle in actifs),
         "effectif_vivant": sum(cycle["stats"]["effectif_vivant"] for cycle in actifs),
         "total_morts": sum(cycle["stats"]["total_morts"] for cycle in actifs),
+        "total_vendus": sum(cycle["stats"]["total_vendus"] for cycle in actifs),
         "charges_totales": sum(cycle["stats"]["cout_total"] for cycle in cycles),
         "alertes": len([cycle for cycle in actifs if cycle["stats"]["mortalite_alerte"]]),
         "mortalite_moyenne": 0,
