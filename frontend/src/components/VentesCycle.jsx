@@ -3,6 +3,7 @@ import {
   Banknote,
   Pencil,
   Plus,
+  Printer,
   Scale,
   ShoppingBasket,
   Trash2,
@@ -33,6 +34,7 @@ import {
   formatNombre,
   formatPourcentage,
 } from '../lib/format.js';
+import { imprimerTicket } from '../lib/ticket.js';
 
 const FORMULAIRE_VIDE = {
   date: aujourdhuiISO(),
@@ -513,6 +515,17 @@ export default function VentesCycle({ cycleId, cycle, synthese, onRafraichir }) 
                       </td>
                       <td className="td">
                         <div className="flex justify-end gap-1">
+                          <button
+                            type="button"
+                            className="btn-icon"
+                            title="Imprimer le ticket de caisse"
+                            aria-label={`Imprimer le ticket de caisse de ${vente.client}`}
+                            onClick={() =>
+                              imprimerTicket({ vente, cycle, settings })
+                            }
+                          >
+                            <Printer size={15} />
+                          </button>
                           {!lectureSeule && (
                             <>
                               <button

@@ -540,6 +540,32 @@ def assurer_colonnes_settings() -> None:
         exec_script(
             "ALTER TABLE settings ADD COLUMN simulation_prix_vente_kg REAL DEFAULT 11000.0"
         )
+    if "ticket_titre" not in colonnes:
+        exec_script(
+            "ALTER TABLE settings ADD COLUMN ticket_titre TEXT DEFAULT 'TICKET DE CAISSE'"
+        )
+    if "ticket_nom" not in colonnes:
+        exec_script("ALTER TABLE settings ADD COLUMN ticket_nom TEXT DEFAULT ''")
+    if "ticket_adresse" not in colonnes:
+        exec_script("ALTER TABLE settings ADD COLUMN ticket_adresse TEXT DEFAULT ''")
+    if "ticket_telephone" not in colonnes:
+        exec_script("ALTER TABLE settings ADD COLUMN ticket_telephone TEXT DEFAULT ''")
+    if "ticket_pied" not in colonnes:
+        exec_script(
+            "ALTER TABLE settings ADD COLUMN ticket_pied TEXT DEFAULT 'Merci de votre visite !'"
+        )
+    if "ticket_afficher_client" not in colonnes:
+        exec_script(
+            "ALTER TABLE settings ADD COLUMN ticket_afficher_client INTEGER DEFAULT 1"
+        )
+    if "ticket_afficher_commentaire" not in colonnes:
+        exec_script(
+            "ALTER TABLE settings ADD COLUMN ticket_afficher_commentaire INTEGER DEFAULT 1"
+        )
+    if "ticket_afficher_paiement" not in colonnes:
+        exec_script(
+            "ALTER TABLE settings ADD COLUMN ticket_afficher_paiement INTEGER DEFAULT 1"
+        )
 
     exec_script("UPDATE settings SET marge_cible = 20.0 WHERE marge_cible IS NULL")
     exec_script(
@@ -556,6 +582,24 @@ def assurer_colonnes_settings() -> None:
     )
     exec_script(
         "UPDATE settings SET simulation_prix_vente_kg = 11000.0 WHERE simulation_prix_vente_kg IS NULL"
+    )
+    exec_script(
+        "UPDATE settings SET ticket_titre = 'TICKET DE CAISSE' WHERE ticket_titre IS NULL"
+    )
+    exec_script("UPDATE settings SET ticket_nom = '' WHERE ticket_nom IS NULL")
+    exec_script("UPDATE settings SET ticket_adresse = '' WHERE ticket_adresse IS NULL")
+    exec_script("UPDATE settings SET ticket_telephone = '' WHERE ticket_telephone IS NULL")
+    exec_script(
+        "UPDATE settings SET ticket_pied = 'Merci de votre visite !' WHERE ticket_pied IS NULL"
+    )
+    exec_script(
+        "UPDATE settings SET ticket_afficher_client = 1 WHERE ticket_afficher_client IS NULL"
+    )
+    exec_script(
+        "UPDATE settings SET ticket_afficher_commentaire = 1 WHERE ticket_afficher_commentaire IS NULL"
+    )
+    exec_script(
+        "UPDATE settings SET ticket_afficher_paiement = 1 WHERE ticket_afficher_paiement IS NULL"
     )
 
 
@@ -2969,18 +3013,47 @@ def supprimer_vente(
 # --------------------------------------------------------------------------
 
 DEFAUTS_SETTINGS = {"marge_cible": 20, "poids_moyen_j45_kg": 2.5}
+DEFAUTS_TICKET = {
+    "ticket_titre": "TICKET DE CAISSE",
+    "ticket_nom": "",
+    "ticket_adresse": "",
+    "ticket_telephone": "",
+    "ticket_pied": "Merci de votre visite !",
+    "ticket_afficher_client": 1,
+    "ticket_afficher_commentaire": 1,
+    "ticket_afficher_paiement": 1,
+}
+
+
+def booleen_entier(valeur: Any, defaut: int = 1) -> int:
+    if valeur is None:
+        return defaut
+    if isinstance(valeur, bool):
+        return 1 if valeur else 0
+    if isinstance(valeur, (int, float)):
+        return 1 if valeur else 0
+    if isinstance(valeur, str):
+        return 1 if valeur.strip().lower() in ("1", "true", "oui", "on", "yes") else 0
+    return defaut
 
 
 def normaliser_settings(settings: dict[str, Any]) -> dict[str, Any]:
     marge = settings.get("marge_cible")
     poids = settings.get("poids_moyen_j45_kg")
-    return {
+    resultat = {
         **settings,
         "marge_cible": DEFAUTS_SETTINGS["marge_cible"] if marge is None else float(marge),
         "poids_moyen_j45_kg": (
             DEFAUTS_SETTINGS["poids_moyen_j45_kg"] if poids is None else float(poids)
         ),
     }
+    for cle, defaut in DEFAUTS_TICKET.items():
+        valeur = settings.get(cle)
+        if isinstance(defaut, int):
+            resultat[cle] = booleen_entier(valeur, defaut)
+        else:
+            resultat[cle] = defaut if valeur is None else str(valeur)
+    return resultat
 
 
 @app.get("/api/settings")
@@ -3017,12 +3090,55 @@ def modifier_settings(
     if poids_moyen_j45 is None or poids_moyen_j45 < 0.5 or poids_moyen_j45 > 10:
         return erreur("Le poids moyen à J45 doit être compris entre 0,5 et 10 kg.", 400)
 
+    ticket: dict[str, Any] = {}
+    for cle in (
+        "ticket_titre",
+        "ticket_nom",
+        "ticket_adresse",
+        "ticket_telephone",
+        "ticket_pied",
+    ):
+        brut = donnees.get(cle, actuel.get(cle))
+        valeur_texte = str(brut if brut is not None else "").strip()
+        if len(valeur_texte) > 500:
+            return erreur(
+                "Un champ du ticket de caisse est trop long (500 caractères maximum).", 400
+            )
+        ticket[cle] = valeur_texte
+    afficher_client = booleen_entier(
+        donnees.get("ticket_afficher_client", actuel.get("ticket_afficher_client")), 1
+    )
+    afficher_commentaire = booleen_entier(
+        donnees.get("ticket_afficher_commentaire", actuel.get("ticket_afficher_commentaire")), 1
+    )
+    afficher_paiement = booleen_entier(
+        donnees.get("ticket_afficher_paiement", actuel.get("ticket_afficher_paiement")), 1
+    )
+
     executer(
         """UPDATE settings
               SET devise = ?, symbole_devise = ?, seuil_mortalite_alerte = ?,
-                  marge_cible = ?, poids_moyen_j45_kg = ?
+                  marge_cible = ?, poids_moyen_j45_kg = ?,
+                  ticket_titre = ?, ticket_nom = ?, ticket_adresse = ?,
+                  ticket_telephone = ?, ticket_pied = ?,
+                  ticket_afficher_client = ?, ticket_afficher_commentaire = ?,
+                  ticket_afficher_paiement = ?
             WHERE id = 1""",
-        (devise, symbole, seuil, marge_cible, poids_moyen_j45),
+        (
+            devise,
+            symbole,
+            seuil,
+            marge_cible,
+            poids_moyen_j45,
+            ticket["ticket_titre"],
+            ticket["ticket_nom"],
+            ticket["ticket_adresse"],
+            ticket["ticket_telephone"],
+            ticket["ticket_pied"],
+            afficher_client,
+            afficher_commentaire,
+            afficher_paiement,
+        ),
     )
 
     return reponse(normaliser_settings(get_settings()))

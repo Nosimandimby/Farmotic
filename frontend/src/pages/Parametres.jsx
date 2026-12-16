@@ -12,7 +12,9 @@ import {
   Lock,
   Pencil,
   Plus,
+  Printer,
   RefreshCw,
+  Save,
   Settings2,
   SlidersHorizontal,
   Trash2,
@@ -40,7 +42,8 @@ import {
   PageHeader,
   Tabs,
 } from '../components/ui.jsx';
-import { formatMontant } from '../lib/format.js';
+import { aujourdhuiISO, formatMontant } from '../lib/format.js';
+import { construireTicketHtml } from '../lib/ticket.js';
 import ReferencesSimulation from '../components/ReferencesSimulation.jsx';
 
 const FORMULAIRE_VIDE = {
@@ -50,6 +53,42 @@ const FORMULAIRE_VIDE = {
   type_valeur: 'nombre',
   ordre_affichage: 10,
   actif: 1,
+};
+
+const TICKET_DEFAUT = {
+  ticket_titre: 'TICKET DE CAISSE',
+  ticket_nom: '',
+  ticket_adresse: '',
+  ticket_telephone: '',
+  ticket_pied: 'Merci de votre visite !',
+  ticket_afficher_client: true,
+  ticket_afficher_commentaire: true,
+  ticket_afficher_paiement: true,
+};
+
+function versTicket(settings) {
+  const valeur = settings || {};
+  return {
+    ticket_titre: valeur.ticket_titre ?? TICKET_DEFAUT.ticket_titre,
+    ticket_nom: valeur.ticket_nom ?? TICKET_DEFAUT.ticket_nom,
+    ticket_adresse: valeur.ticket_adresse ?? TICKET_DEFAUT.ticket_adresse,
+    ticket_telephone: valeur.ticket_telephone ?? TICKET_DEFAUT.ticket_telephone,
+    ticket_pied: valeur.ticket_pied ?? TICKET_DEFAUT.ticket_pied,
+    ticket_afficher_client: Boolean(valeur.ticket_afficher_client ?? 1),
+    ticket_afficher_commentaire: Boolean(valeur.ticket_afficher_commentaire ?? 1),
+    ticket_afficher_paiement: Boolean(valeur.ticket_afficher_paiement ?? 1),
+  };
+}
+
+const VENTE_EXEMPLE = {
+  date: aujourdhuiISO(),
+  client: 'Épicerie du marché',
+  nombre_poulets: 20,
+  poids_kg: 52.5,
+  prix_unitaire_kg: 11000,
+  montant_total: 577500,
+  commentaire: 'Lot 1',
+  paiement_effectue: 1,
 };
 
 function FormulaireParametre({ parametre, onClose, onEnregistre }) {
@@ -206,6 +245,8 @@ export default function Parametres() {
     poids_moyen_j45_kg: settings.poids_moyen_j45_kg ?? 2.5,
   });
   const [enregistrementPreferences, setEnregistrementPreferences] = useState(false);
+  const [ticket, setTicket] = useState(TICKET_DEFAUT);
+  const [enregistrementTicket, setEnregistrementTicket] = useState(false);
 
   const [motDePasse, setMotDePasse] = useState({
     actuel: '',
@@ -254,6 +295,7 @@ export default function Parametres() {
       marge_cible: settings.marge_cible ?? 20,
       poids_moyen_j45_kg: settings.poids_moyen_j45_kg ?? 2.5,
     });
+    setTicket(versTicket(settings));
   }, [settings]);
 
   useEffect(() => {
@@ -308,6 +350,25 @@ export default function Parametres() {
       toast(error.message, 'error');
     } finally {
       setEnregistrementPreferences(false);
+    }
+  };
+
+  const enregistrerTicket = async (event) => {
+    event.preventDefault();
+    setEnregistrementTicket(true);
+    try {
+      await api.put('/settings', {
+        ...ticket,
+        ticket_afficher_client: ticket.ticket_afficher_client ? 1 : 0,
+        ticket_afficher_commentaire: ticket.ticket_afficher_commentaire ? 1 : 0,
+        ticket_afficher_paiement: ticket.ticket_afficher_paiement ? 1 : 0,
+      });
+      await refresh();
+      toast('Modèle de ticket enregistré.');
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setEnregistrementTicket(false);
     }
   };
 
@@ -446,6 +507,7 @@ export default function Parametres() {
         items={[
           { value: 'suivi', label: 'Paramètres de suivi', icon: ListChecks },
           { value: 'preferences', label: 'Préférences', icon: SlidersHorizontal },
+          { value: 'ticket', label: 'Ticket de caisse', icon: Printer },
           { value: 'simulation', label: 'Simulation', icon: Calculator },
           ...(estAdmin
             ? [{ value: 'sauvegarde', label: 'Sauvegarde', icon: Database }]
@@ -762,6 +824,164 @@ export default function Parametres() {
                 </span>
               </p>
             </div>
+          </Card>
+        </div>
+      )}
+
+      {onglet === 'ticket' && (
+        <div className="mt-5 grid gap-5 lg:grid-cols-[1fr_340px]">
+          <Card>
+            <div className="border-b border-slate-100 px-5 py-4">
+              <h2 className="text-base font-semibold text-slate-900">
+                Modèle du ticket de caisse
+              </h2>
+              <p className="text-xs text-slate-500">
+                Personnalisez l’en-tête et le pied du ticket. Les informations de chaque vente
+                (date, client, poids, prix, montant) sont ajoutées automatiquement à
+                l’impression.
+              </p>
+            </div>
+            <form onSubmit={enregistrerTicket} className="card-pad space-y-4">
+              <Field label="Titre du ticket" htmlFor="ticket-titre">
+                <input
+                  id="ticket-titre"
+                  className="input"
+                  value={ticket.ticket_titre}
+                  onChange={(event) =>
+                    setTicket((actuel) => ({ ...actuel, ticket_titre: event.target.value }))
+                  }
+                  placeholder="TICKET DE CAISSE"
+                />
+              </Field>
+
+              <Field
+                label="Nom de l’exploitation ou de la boutique"
+                htmlFor="ticket-nom"
+                hint="Affiché en haut du ticket."
+              >
+                <input
+                  id="ticket-nom"
+                  className="input"
+                  value={ticket.ticket_nom}
+                  onChange={(event) =>
+                    setTicket((actuel) => ({ ...actuel, ticket_nom: event.target.value }))
+                  }
+                  placeholder="Ferme avicole…"
+                />
+              </Field>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Adresse" htmlFor="ticket-adresse" hint="Une ligne par ligne affichée.">
+                  <textarea
+                    id="ticket-adresse"
+                    className="input"
+                    rows={2}
+                    value={ticket.ticket_adresse}
+                    onChange={(event) =>
+                      setTicket((actuel) => ({ ...actuel, ticket_adresse: event.target.value }))
+                    }
+                    placeholder="Village, commune…"
+                  />
+                </Field>
+                <Field label="Téléphone" htmlFor="ticket-telephone">
+                  <input
+                    id="ticket-telephone"
+                    className="input"
+                    value={ticket.ticket_telephone}
+                    onChange={(event) =>
+                      setTicket((actuel) => ({
+                        ...actuel,
+                        ticket_telephone: event.target.value,
+                      }))
+                    }
+                    placeholder="03x xx xxx xx"
+                  />
+                </Field>
+              </div>
+
+              <Field
+                label="Message de pied de page"
+                htmlFor="ticket-pied"
+                hint="Une ligne par ligne affichée, sous le total."
+              >
+                <textarea
+                  id="ticket-pied"
+                  className="input"
+                  rows={2}
+                  value={ticket.ticket_pied}
+                  onChange={(event) =>
+                    setTicket((actuel) => ({ ...actuel, ticket_pied: event.target.value }))
+                  }
+                  placeholder="Merci de votre visite !"
+                />
+              </Field>
+
+              <div className="space-y-2">
+                <p className="text-sm font-medium text-slate-700">Informations de la vente à afficher</p>
+                {[
+                  ['ticket_afficher_client', 'Nom du client'],
+                  ['ticket_afficher_paiement', 'État du paiement (payé / non payé)'],
+                  ['ticket_afficher_commentaire', 'Commentaire de la vente'],
+                ].map(([cle, libelle]) => (
+                  <label
+                    key={cle}
+                    htmlFor={cle}
+                    className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-4 py-2.5"
+                  >
+                    <input
+                      id={cle}
+                      type="checkbox"
+                      className="h-4 w-4 accent-brand-600"
+                      checked={Boolean(ticket[cle])}
+                      onChange={(event) =>
+                        setTicket((actuel) => ({ ...actuel, [cle]: event.target.checked }))
+                      }
+                    />
+                    <span className="text-sm text-slate-700">{libelle}</span>
+                  </label>
+                ))}
+              </div>
+
+              <div className="flex justify-end">
+                <Button
+                  type="submit"
+                  icon={Save}
+                  disabled={enregistrementTicket || !isOnline || !peutModifier}
+                  title={
+                    !isOnline
+                      ? MESSAGE_INDISPONIBLE_HORS_LIGNE
+                      : !peutModifier
+                        ? MESSAGE_LECTURE_SEULE
+                        : undefined
+                  }
+                >
+                  {enregistrementTicket ? 'Enregistrement…' : 'Enregistrer le modèle'}
+                </Button>
+              </div>
+            </form>
+          </Card>
+
+          <Card className="card-pad">
+            <h3 className="text-sm font-semibold text-slate-900">Aperçu du ticket</h3>
+            <p className="mt-1 text-xs text-slate-500">
+              Exemple avec une vente fictive et le modèle en cours de modification.
+            </p>
+            <div
+              className="mt-3 rounded-xl border border-slate-200 bg-white p-2"
+              dangerouslySetInnerHTML={{
+                __html: construireTicketHtml({
+                  vente: VENTE_EXEMPLE,
+                  cycle: { nom: 'Cycle exemple' },
+                  settings: {
+                    ...settings,
+                    ...ticket,
+                    ticket_afficher_client: ticket.ticket_afficher_client ? 1 : 0,
+                    ticket_afficher_commentaire: ticket.ticket_afficher_commentaire ? 1 : 0,
+                    ticket_afficher_paiement: ticket.ticket_afficher_paiement ? 1 : 0,
+                  },
+                }),
+              }}
+            />
           </Card>
         </div>
       )}
