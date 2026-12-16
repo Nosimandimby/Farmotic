@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { FolderOpen, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { api } from '../api.js';
 import { useSettings } from '../context/SettingsContext.jsx';
 import { useToast } from './Toast.jsx';
@@ -65,16 +65,17 @@ export default function ReferencesSimulation() {
   const [traitement, setTraitement] = useState(false);
   const [ajout, setAjout] = useState(LIGNE_VIDE);
   const [ca, setCa] = useState(CA_DEFAUT);
+  const [presets, setPresets] = useState([]);
 
   useEffect(() => {
     let actif = true;
-    api
-      .get('/simulation/depenses')
-      .then((data) => {
+    Promise.all([api.get('/simulation/depenses'), api.get('/simulation/presets')])
+      .then(([data, presetsData]) => {
         if (!actif) return;
         setSimulation(data);
         setLignes(versLignes(data));
         setCa(versCA(data));
+        setPresets(presetsData?.presets || []);
       })
       .catch((error) => {
         if (actif) toast(error.message, 'error');
@@ -180,6 +181,58 @@ export default function ReferencesSimulation() {
       const data = await api.post('/simulation/references/reinitialiser');
       lireSimulation(data);
       toast('Base par défaut rechargée.');
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setTraitement(false);
+    }
+  };
+
+  const modifierNomPreset = (emplacement, nom) => {
+    setPresets((actuels) =>
+      actuels.map((preset) =>
+        preset.emplacement === emplacement ? { ...preset, nom } : preset,
+      ),
+    );
+  };
+
+  const enregistrerPreset = async (preset) => {
+    if (!isOnline || !peutModifier) return;
+    setTraitement(true);
+    try {
+      const data = await api.put(`/simulation/presets/${preset.emplacement}`, {
+        nom: String(preset.nom || '').trim(),
+      });
+      setPresets(data?.presets || []);
+      toast(`Preset ${preset.emplacement} enregistré.`);
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setTraitement(false);
+    }
+  };
+
+  const chargerPreset = async (preset) => {
+    if (!isOnline || !peutModifier) return;
+    setTraitement(true);
+    try {
+      const data = await api.post(`/simulation/presets/${preset.emplacement}/charger`);
+      lireSimulation(data);
+      toast(`Preset ${preset.emplacement} chargé.`);
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setTraitement(false);
+    }
+  };
+
+  const supprimerPreset = async (preset) => {
+    if (!isOnline || !peutModifier) return;
+    setTraitement(true);
+    try {
+      const data = await api.del(`/simulation/presets/${preset.emplacement}`);
+      setPresets(data?.presets || []);
+      toast(`Preset ${preset.emplacement} effacé.`);
     } catch (error) {
       toast(error.message, 'error');
     } finally {
@@ -462,6 +515,91 @@ export default function ReferencesSimulation() {
             </Button>
           </div>
         </form>
+      </div>
+    </Card>
+
+    <Card>
+      <div className="border-b border-slate-100 px-5 py-4">
+        <h2 className="text-base font-semibold text-slate-900">
+          Presets de la base de simulation
+        </h2>
+        <p className="text-xs text-slate-500">
+          Enregistrez la base actuelle (références de dépenses et paramètres du chiffre
+          d’affaires) dans un emplacement, puis rechargez-la en un clic.
+        </p>
+      </div>
+      <div className="card-pad">
+        <div className="grid gap-4 md:grid-cols-3">
+          {presets.map((preset) => (
+            <div
+              key={preset.emplacement}
+              className="rounded-xl border border-slate-200 bg-slate-50 p-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Emplacement {preset.emplacement}
+                </span>
+                <span
+                  className={
+                    preset.rempli
+                      ? 'rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-700'
+                      : 'rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-600'
+                  }
+                >
+                  {preset.rempli ? 'Enregistré' : 'Vide'}
+                </span>
+              </div>
+              <input
+                type="text"
+                className="input mt-3 w-full"
+                value={preset.nom}
+                disabled={!modifiable || traitement}
+                placeholder={`Preset ${preset.emplacement}`}
+                aria-label={`Nom du preset ${preset.emplacement}`}
+                onChange={(event) => modifierNomPreset(preset.emplacement, event.target.value)}
+              />
+              <p className="mt-2 text-xs text-slate-500">
+                {preset.rempli
+                  ? `${formatNombre(preset.nombre_lignes, 0)} ligne(s) · base ${formatNombre(preset.poussins_reference, 0)} poussins`
+                  : 'Aucune donnée enregistrée.'}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={Save}
+                  onClick={() => enregistrerPreset(preset)}
+                  disabled={!modifiable || traitement}
+                  title={raisonDesactive || 'Enregistrer la base actuelle dans cet emplacement'}
+                >
+                  Enregistrer
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={FolderOpen}
+                  onClick={() => chargerPreset(preset)}
+                  disabled={!modifiable || traitement || !preset.rempli}
+                  title={raisonDesactive || 'Charger ce preset'}
+                >
+                  Charger
+                </Button>
+                {preset.rempli && (
+                  <button
+                    type="button"
+                    onClick={() => supprimerPreset(preset)}
+                    disabled={!modifiable || traitement}
+                    className="btn-icon text-rose-600 hover:bg-rose-50 disabled:opacity-40"
+                    aria-label={`Effacer le preset ${preset.emplacement}`}
+                    title={raisonDesactive || 'Effacer ce preset'}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     </Card>
 

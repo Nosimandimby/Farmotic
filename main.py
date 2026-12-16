@@ -336,6 +336,13 @@ CREATE TABLE IF NOT EXISTS simulation_references (
   ordre INTEGER DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS simulation_presets (
+  id INTEGER PRIMARY KEY,
+  nom TEXT,
+  donnees TEXT,
+  updated_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   devise TEXT DEFAULT 'MGA',
@@ -1442,6 +1449,178 @@ def modifier_chiffre_affaire_simulation(
         (taux, poids, prix),
     )
     return reponse(_simulation_reponse())
+
+
+# --------------------------------------------------------------------------
+# Presets de simulation (3 emplacements)
+# --------------------------------------------------------------------------
+
+SIMULATION_NOMBRE_PRESETS = 3
+
+
+def _preset_emplacement_valide(emplacement: str) -> int | None:
+    try:
+        valeur = int(emplacement)
+    except (TypeError, ValueError):
+        return None
+    if 1 <= valeur <= SIMULATION_NOMBRE_PRESETS:
+        return valeur
+    return None
+
+
+def _presets_liste() -> list[dict[str, Any]]:
+    lignes = {
+        int(ligne["id"]): ligne
+        for ligne in q("SELECT * FROM simulation_presets")
+    }
+    resultat = []
+    for emplacement in range(1, SIMULATION_NOMBRE_PRESETS + 1):
+        ligne = lignes.get(emplacement)
+        donnees = None
+        if ligne and ligne.get("donnees"):
+            try:
+                donnees = json.loads(ligne["donnees"])
+            except (ValueError, TypeError):
+                donnees = None
+        if donnees:
+            resultat.append(
+                {
+                    "emplacement": emplacement,
+                    "nom": ligne.get("nom") or f"Preset {emplacement}",
+                    "rempli": True,
+                    "nombre_lignes": len(donnees.get("lignes") or []),
+                    "poussins_reference": int(donnees.get("poussins_reference") or 500),
+                    "updated_at": ligne.get("updated_at"),
+                }
+            )
+        else:
+            resultat.append(
+                {
+                    "emplacement": emplacement,
+                    "nom": "",
+                    "rempli": False,
+                    "nombre_lignes": 0,
+                    "poussins_reference": None,
+                    "updated_at": None,
+                }
+            )
+    return resultat
+
+
+@app.get("/api/simulation/presets")
+def lister_presets_simulation(_: dict = Depends(session_requise)):
+    return reponse({"presets": _presets_liste()})
+
+
+@app.put("/api/simulation/presets/{emplacement}")
+def enregistrer_preset_simulation(
+    emplacement: str,
+    body: dict | None = Body(default=None),
+    _: dict = Depends(ecriture_requise),
+):
+    numero = _preset_emplacement_valide(emplacement)
+    if numero is None:
+        return erreur("Emplacement de preset invalide.", 400)
+
+    donnees_body = corps_json(body)
+    settings = get_settings()
+    lignes = [
+        {
+            "categorie": ligne["categorie"],
+            "unite": ligne["unite"] or "",
+            "nombre": float(ligne["nombre"] or 0),
+            "prix_unitaire": float(ligne["prix_unitaire"] or 0),
+            "observation": ligne["observation"] or "",
+            "fixe": bool(ligne["fixe"]),
+        }
+        for ligne in q("SELECT * FROM simulation_references ORDER BY ordre, id")
+    ]
+    contenu = {
+        "poussins_reference": int(settings.get("simulation_poussins_reference") or 500),
+        "chiffre_affaire": _chiffre_affaire_simulation(settings),
+        "lignes": lignes,
+    }
+
+    existant = q1("SELECT * FROM simulation_presets WHERE id = ?", (numero,))
+    nom = str(donnees_body.get("nom") or "").strip()
+    if not nom:
+        nom = (existant.get("nom") if existant else None) or f"Preset {numero}"
+
+    executer(
+        """INSERT INTO simulation_presets (id, nom, donnees, updated_at)
+           VALUES (?, ?, ?, datetime('now'))
+           ON CONFLICT(id) DO UPDATE SET
+             nom = excluded.nom,
+             donnees = excluded.donnees,
+             updated_at = excluded.updated_at""",
+        (numero, nom, json.dumps(contenu, ensure_ascii=False)),
+    )
+    return reponse({"presets": _presets_liste()})
+
+
+@app.post("/api/simulation/presets/{emplacement}/charger")
+def charger_preset_simulation(
+    emplacement: str, _: dict = Depends(ecriture_requise)
+):
+    numero = _preset_emplacement_valide(emplacement)
+    if numero is None:
+        return erreur("Emplacement de preset invalide.", 400)
+
+    ligne = q1("SELECT * FROM simulation_presets WHERE id = ?", (numero,))
+    donnees = None
+    if ligne and ligne.get("donnees"):
+        try:
+            donnees = json.loads(ligne["donnees"])
+        except (ValueError, TypeError):
+            donnees = None
+    if not donnees:
+        return erreur("Cet emplacement de preset est vide.", 404)
+
+    lignes = donnees.get("lignes") or []
+    ca = donnees.get("chiffre_affaire") or {}
+    with transaction():
+        executer("DELETE FROM simulation_references")
+        for ordre, item in enumerate(lignes):
+            executer(
+                """INSERT INTO simulation_references
+                     (categorie, unite, nombre, prix_unitaire, observation, fixe, ordre)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    str(item.get("categorie") or "").strip() or "Catégorie",
+                    str(item.get("unite") or "").strip(),
+                    float(item.get("nombre") or 0),
+                    float(item.get("prix_unitaire") or 0),
+                    str(item.get("observation") or "").strip() or None,
+                    1 if item.get("fixe") else 0,
+                    ordre,
+                ),
+            )
+        executer(
+            """UPDATE settings
+                  SET simulation_poussins_reference = ?,
+                      simulation_taux_mortalite_cible = ?,
+                      simulation_poids_moyen_terme_kg = ?,
+                      simulation_prix_vente_kg = ?
+                WHERE id = 1""",
+            (
+                int(donnees.get("poussins_reference") or SIMULATION_POUSSINS_DEFAUT),
+                float(ca.get("taux_mortalite_cible", SIMULATION_CA_DEFAUT["taux_mortalite_cible"])),
+                float(ca.get("poids_moyen_terme_kg", SIMULATION_CA_DEFAUT["poids_moyen_terme_kg"])),
+                float(ca.get("prix_vente_kg", SIMULATION_CA_DEFAUT["prix_vente_kg"])),
+            ),
+        )
+    return reponse(_simulation_reponse())
+
+
+@app.delete("/api/simulation/presets/{emplacement}")
+def supprimer_preset_simulation(
+    emplacement: str, _: dict = Depends(ecriture_requise)
+):
+    numero = _preset_emplacement_valide(emplacement)
+    if numero is None:
+        return erreur("Emplacement de preset invalide.", 400)
+    executer("DELETE FROM simulation_presets WHERE id = ?", (numero,))
+    return reponse({"presets": _presets_liste()})
 
 
 # --------------------------------------------------------------------------
