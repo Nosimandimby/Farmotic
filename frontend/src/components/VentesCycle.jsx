@@ -34,7 +34,7 @@ import {
   formatNombre,
   formatPourcentage,
 } from '../lib/format.js';
-import { imprimerTicket } from '../lib/ticket.js';
+import { exporterTicketPdf } from '../lib/ticket.js';
 
 const FORMULAIRE_VIDE = {
   date: aujourdhuiISO(),
@@ -518,10 +518,10 @@ export default function VentesCycle({ cycleId, cycle, synthese, onRafraichir }) 
                           <button
                             type="button"
                             className="btn-icon"
-                            title="Imprimer le ticket de caisse"
-                            aria-label={`Imprimer le ticket de caisse de ${vente.client}`}
+                            title="Exporter le ticket en PDF"
+                            aria-label={`Exporter en PDF le ticket de caisse de ${vente.client}`}
                             onClick={() =>
-                              imprimerTicket({ vente, cycle, settings })
+                              exporterTicketPdf({ vente, cycle, settings })
                             }
                           >
                             <Printer size={15} />

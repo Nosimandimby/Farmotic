@@ -1,3 +1,4 @@
+import { jsPDF } from 'jspdf';
 import { formatDate, formatMontant, formatNombre } from './format.js';
 
 function echapper(valeur) {
@@ -32,7 +33,7 @@ const CENTRE = 'text-align:center;';
 /**
  * Construit le HTML du ticket de caisse d'une vente à partir du modèle
  * enregistré dans les paramètres. Le HTML est autonome (styles en ligne) pour
- * être utilisé tel quel dans l'aperçu et dans la fenêtre d'impression.
+ * être utilisé tel quel dans l'aperçu des paramètres.
  */
 export function construireTicketHtml({ vente, cycle, settings }) {
   const reglages = settings || {};
@@ -119,36 +120,195 @@ export function construireTicketHtml({ vente, cycle, settings }) {
   </div>`;
 }
 
-/** Ouvre la boîte d'impression du navigateur avec le ticket de la vente. */
-export function imprimerTicket({ vente, cycle, settings }) {
-  const contenu = construireTicketHtml({ vente, cycle, settings });
-  const iframe = document.createElement('iframe');
-  iframe.setAttribute('aria-hidden', 'true');
-  iframe.style.position = 'fixed';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = '0';
-  iframe.style.visibility = 'hidden';
-  document.body.appendChild(iframe);
+// Dimensions du ticket PDF (mm) : largeur fixe 72 mm, hauteur ajustée au contenu.
+const LARGEUR_MM = 72;
+const MARGE_MM = 4;
+const LARGEUR_CONTENU = LARGEUR_MM - MARGE_MM * 2;
+const MM_PAR_PT = 0.352778;
 
-  const documentImpression = iframe.contentWindow.document;
-  documentImpression.open();
-  documentImpression.write(
-    `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Ticket de caisse</title><style>@page{margin:4mm;}body{margin:0;padding:0;background:#fff;}</style></head><body>${contenu}</body></html>`,
-  );
-  documentImpression.close();
+function hauteurLigne(taille) {
+  return taille * MM_PAR_PT * 1.4;
+}
 
-  const lancer = () => {
-    try {
-      iframe.contentWindow.focus();
-      iframe.contentWindow.print();
-    } finally {
-      setTimeout(() => iframe.remove(), 500);
+function textePdf(valeur) {
+  return String(valeur ?? '').replace(/\u00A0/g, ' ');
+}
+
+/**
+ * Exporte le ticket de caisse d'une vente en fichier PDF. La page a la largeur
+ * du ticket (72 mm) et sa hauteur suit exactement le contenu.
+ */
+export function exporterTicketPdf({ vente, cycle, settings }) {
+  const reglages = settings || {};
+  const nom = String(reglages.ticket_nom || '').trim();
+  const adresse = String(reglages.ticket_adresse || '').trim();
+  const telephone = String(reglages.ticket_telephone || '').trim();
+  const titre = String(reglages.ticket_titre || '').trim();
+  const pied = String(reglages.ticket_pied || '').trim();
+
+  const mesure = new jsPDF({ unit: 'mm', format: 'a4' });
+  const primitives = [];
+  let y = MARGE_MM;
+
+  const decouper = (texte, taille, gras, largeur) => {
+    mesure.setFont('courier', gras ? 'bold' : 'normal');
+    mesure.setFontSize(taille);
+    return mesure
+      .splitTextToSize(textePdf(texte), largeur)
+      .filter((ligne) => ligne !== '');
+  };
+
+  const ajouterTexte = (
+    texte,
+    { taille = 9, gras = false, align = 'left', charSpace = 0, largeur = LARGEUR_CONTENU } = {},
+  ) => {
+    const lignes = decouper(texte, taille, gras, largeur);
+    const h = hauteurLigne(taille);
+    for (const ligne of lignes) {
+      const x =
+        align === 'center' ? LARGEUR_MM / 2 : align === 'right' ? LARGEUR_MM - MARGE_MM : MARGE_MM;
+      primitives.push({
+        type: 'text',
+        texte: ligne,
+        x,
+        y: y + taille * MM_PAR_PT * 0.85,
+        taille,
+        gras,
+        align,
+        charSpace,
+      });
+      y += h;
     }
   };
-  if (documentImpression.readyState === 'complete') {
-    setTimeout(lancer, 60);
-  } else {
-    iframe.onload = lancer;
+
+  const ajouterSeparateur = () => {
+    y += 1.4;
+    primitives.push({ type: 'separateur', y });
+    y += 1.4;
+  };
+
+  const ajouterColonnes = (
+    gauche,
+    droite,
+    { taille = 9, tailleDroite = taille, grasGauche = false, grasDroite = false } = {},
+  ) => {
+    const largeurGauche = LARGEUR_CONTENU * 0.5;
+    const largeurDroite = LARGEUR_CONTENU - largeurGauche - 2;
+    const lignesG = decouper(gauche, taille, grasGauche, largeurGauche);
+    const lignesD = decouper(droite, tailleDroite, grasDroite, largeurDroite);
+    const nombre = Math.max(lignesG.length, lignesD.length);
+    for (let i = 0; i < nombre; i++) {
+      const hGauche = hauteurLigne(taille);
+      const hDroite = hauteurLigne(tailleDroite);
+      if (lignesG[i]) {
+        primitives.push({
+          type: 'text',
+          texte: lignesG[i],
+          x: MARGE_MM,
+          y: y + taille * MM_PAR_PT * 0.85,
+          taille,
+          gras: grasGauche,
+          align: 'left',
+          charSpace: 0,
+        });
+      }
+      if (lignesD[i]) {
+        primitives.push({
+          type: 'text',
+          texte: lignesD[i],
+          x: LARGEUR_MM - MARGE_MM,
+          y: y + tailleDroite * MM_PAR_PT * 0.85,
+          taille: tailleDroite,
+          gras: grasDroite,
+          align: 'right',
+          charSpace: 0,
+        });
+      }
+      y += Math.max(hGauche, hDroite);
+    }
+  };
+
+  if (nom) ajouterTexte(nom, { taille: 12, gras: true, align: 'center' });
+  if (adresse) {
+    for (const ligne of adresse
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)) {
+      ajouterTexte(ligne, { taille: 9, align: 'center' });
+    }
   }
+  if (telephone) ajouterTexte(`Tél. : ${telephone}`, { taille: 9, align: 'center' });
+  if (nom || adresse || telephone) ajouterSeparateur();
+
+  if (titre) {
+    ajouterTexte(titre, { taille: 10, gras: true, align: 'center', charSpace: 0.3 });
+  }
+
+  ajouterColonnes('Date', formatDate(vente?.date).replace(/\u00A0/g, ' '));
+  if (reglages.ticket_afficher_client && vente?.client) {
+    ajouterColonnes('Client', vente.client);
+  }
+  if (cycle?.nom) ajouterColonnes('Cycle', cycle.nom);
+  ajouterSeparateur();
+
+  ajouterColonnes('Poids vendu', `${formatNombre(vente?.poids_kg, 2)} kg`);
+  ajouterColonnes('Prix au kg', formatMontant(vente?.prix_unitaire_kg, reglages));
+  if (vente?.nombre_poulets !== null && vente?.nombre_poulets !== undefined) {
+    ajouterColonnes('Poulets', `${formatNombre(vente.nombre_poulets, 0)} sujets`);
+  }
+  ajouterSeparateur();
+
+  ajouterColonnes('TOTAL', formatMontant(vente?.montant_total, reglages), {
+    taille: 10,
+    tailleDroite: 11,
+    grasGauche: true,
+    grasDroite: true,
+  });
+
+  if (reglages.ticket_afficher_paiement && vente) {
+    ajouterColonnes('Paiement', vente.paiement_effectue ? 'Payé' : 'Non payé', {
+      taille: 9,
+      grasDroite: true,
+    });
+  }
+  if (reglages.ticket_afficher_commentaire && vente?.commentaire) {
+    ajouterTexte(`Note : ${vente.commentaire}`, { taille: 8.5 });
+  }
+  if (pied) {
+    ajouterSeparateur();
+    for (const ligne of pied
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)) {
+      ajouterTexte(ligne, { taille: 8.5, align: 'center' });
+    }
+  }
+
+  const hauteur = Math.ceil((y + MARGE_MM) * 10) / 10;
+  const doc = new jsPDF({
+    unit: 'mm',
+    format: [LARGEUR_MM, hauteur],
+    orientation: 'portrait',
+  });
+  doc.setProperties({ title: 'Ticket de caisse', creator: 'Farmotic' });
+  doc.setTextColor(17, 17, 17);
+  doc.setDrawColor(17, 17, 17);
+
+  for (const primitive of primitives) {
+    if (primitive.type === 'separateur') {
+      doc.setLineDashPattern([1, 1], 0);
+      doc.setLineWidth(0.15);
+      doc.line(MARGE_MM, primitive.y, LARGEUR_MM - MARGE_MM, primitive.y);
+      doc.setLineDashPattern([], 0);
+    } else {
+      doc.setFont('courier', primitive.gras ? 'bold' : 'normal');
+      doc.setFontSize(primitive.taille);
+      doc.setCharSpace(primitive.charSpace || 0);
+      doc.text(primitive.texte, primitive.x, primitive.y, { align: primitive.align });
+      doc.setCharSpace(0);
+    }
+  }
+
+  const identifiant = vente?.id ? `-${vente.id}` : '';
+  doc.save(`ticket-caisse${identifiant}.pdf`);
 }
