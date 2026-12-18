@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Area,
   AreaChart,
@@ -335,6 +335,7 @@ function ResultatReelVsPrevisionnel({ synthese, settings, onVoirVentes }) {
 
 export default function CycleDetail() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
   const { settings } = useSettings();
   const toast = useToast();
   const navigate = useNavigate();
@@ -353,7 +354,18 @@ export default function CycleDetail() {
   const [chargement, setChargement] = useState(true);
   const [erreur, setErreur] = useState('');
   const [version, setVersion] = useState(0);
-  const [onglet, setOnglet] = useState('synthese');
+  const [onglet, setOnglet] = useState(
+    searchParams.get('onglet') === 'ventes' ? 'ventes' : 'synthese',
+  );
+
+  const venteInitiale = useMemo(() => {
+    if (searchParams.get('nouvelle_vente') !== '1') return null;
+    return {
+      nombre_poulets: searchParams.get('nombre_poulets') || '',
+      poids_kg: searchParams.get('poids_kg') || '',
+      prix_unitaire_kg: searchParams.get('prix_unitaire_kg') || '',
+    };
+  }, [searchParams]);
 
   const [modaleEdition, setModaleEdition] = useState(false);
   const [confirmationSuppression, setConfirmationSuppression] = useState(false);
@@ -1743,6 +1755,7 @@ export default function CycleDetail() {
           cycleId={id}
           cycle={cycle}
           synthese={synthese}
+          venteInitiale={venteInitiale}
           onRafraichir={async () => rafraichir()}
         />
       )}

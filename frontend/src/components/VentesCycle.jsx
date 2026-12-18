@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Banknote,
   Pencil,
@@ -53,7 +53,7 @@ const STATUTS = {
   non_comparable: { tone: 'neutral', label: 'Non comparable' },
 };
 
-function FormulaireVente({ vente, cycleId, onClose, onEnregistre }) {
+function FormulaireVente({ vente, valeursInitiales, cycleId, onClose, onEnregistre }) {
   const { settings } = useSettings();
   const [formulaire, setFormulaire] = useState(
     vente
@@ -72,7 +72,16 @@ function FormulaireVente({ vente, cycleId, onClose, onEnregistre }) {
                 : 0,
           ),
         }
-      : FORMULAIRE_VIDE,
+      : {
+          ...FORMULAIRE_VIDE,
+          ...(valeursInitiales
+            ? {
+                nombre_poulets: valeursInitiales.nombre_poulets ?? '',
+                poids_kg: valeursInitiales.poids_kg ?? '',
+                prix_unitaire_kg: valeursInitiales.prix_unitaire_kg ?? '',
+              }
+            : {}),
+        },
   );
   const [erreur, setErreur] = useState('');
   const [enCours, setEnCours] = useState(false);
@@ -266,7 +275,13 @@ function FormulaireVente({ vente, cycleId, onClose, onEnregistre }) {
   );
 }
 
-export default function VentesCycle({ cycleId, cycle, synthese, onRafraichir }) {
+export default function VentesCycle({
+  cycleId,
+  cycle,
+  synthese,
+  venteInitiale = null,
+  onRafraichir,
+}) {
   const { settings } = useSettings();
   const toast = useToast();
   const isOnline = useOnlineStatus();
@@ -275,6 +290,12 @@ export default function VentesCycle({ cycleId, cycle, synthese, onRafraichir }) 
   const [modale, setModale] = useState(null);
   const [aSupprimer, setASupprimer] = useState(null);
   const [suppression, setSuppression] = useState(false);
+
+  useEffect(() => {
+    if (venteInitiale) {
+      setModale({ mode: 'creation', valeursInitiales: venteInitiale });
+    }
+  }, [venteInitiale]);
 
   const supprimer = async () => {
     if (!aSupprimer) return;
@@ -677,6 +698,7 @@ export default function VentesCycle({ cycleId, cycle, synthese, onRafraichir }) 
         {modale && (
           <FormulaireVente
             vente={modale.vente}
+            valeursInitiales={modale.valeursInitiales}
             cycleId={cycleId}
             onClose={() => setModale(null)}
             onEnregistre={async () => {

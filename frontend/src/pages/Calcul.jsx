@@ -1,18 +1,50 @@
-import { useMemo, useState } from 'react';
-import { Plus, RotateCcw, Scale, Trash2 } from 'lucide-react';
-import { Button, Card, StatCard, Nombre } from '../components/ui.jsx';
-import { formatNombre } from '../lib/format.js';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Banknote, Plus, RotateCcw, Scale, ShoppingBasket, Trash2 } from 'lucide-react';
+import { api } from '../api.js';
+import { useSettings } from '../context/SettingsContext.jsx';
+import { Alert, Button, Card, StatCard, Nombre } from '../components/ui.jsx';
+import { formatMontant, formatNombre } from '../lib/format.js';
 
 function nouvelleLigne() {
   return { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, poids: '' };
 }
 
 export default function Calcul() {
+  const { settings } = useSettings();
+  const navigate = useNavigate();
   const [nombreParLot, setNombreParLot] = useState('10');
+  const [prixKg, setPrixKg] = useState('');
   const [lignes, setLignes] = useState(() => Array.from({ length: 5 }, nouvelleLigne));
+  const [cyclesActifs, setCyclesActifs] = useState([]);
+  const [cycleChoisi, setCycleChoisi] = useState('');
+  const [chargementCycles, setChargementCycles] = useState(true);
+  const [erreurCycles, setErreurCycles] = useState('');
+
+  useEffect(() => {
+    let actif = true;
+    api
+      .get('/cycles')
+      .then((cycles) => {
+        if (!actif) return;
+        const actifs = (cycles || []).filter((cycle) => cycle.statut === 'en_cours');
+        setCyclesActifs(actifs);
+        if (actifs.length > 0) setCycleChoisi(String(actifs[0].id));
+      })
+      .catch((error) => {
+        if (actif) setErreurCycles(error.message);
+      })
+      .finally(() => {
+        if (actif) setChargementCycles(false);
+      });
+    return () => {
+      actif = false;
+    };
+  }, []);
 
   const tailleLot = Math.max(1, Math.trunc(Number(nombreParLot) || 0));
   const tailleLotValide = Number(nombreParLot) > 0;
+  const prix = Math.max(0, Number(prixKg) || 0);
 
   const resultat = useMemo(() => {
     const lotsRemplis = lignes.filter((ligne) => Number(ligne.poids) > 0);
@@ -24,8 +56,9 @@ export default function Calcul() {
       nombrePoulets,
       poidsTotal,
       poidsMoyen: nombrePoulets > 0 ? poidsTotal / nombrePoulets : 0,
+      montantTotal: poidsTotal * prix,
     };
-  }, [lignes, tailleLot, tailleLotValide]);
+  }, [lignes, tailleLot, tailleLotValide, prix]);
 
   const modifierLigne = (id, valeur) => {
     setLignes((actuelles) =>
@@ -41,12 +74,28 @@ export default function Calcul() {
 
   const reinitialiser = () => {
     setNombreParLot('10');
+    setPrixKg('');
     setLignes(Array.from({ length: 5 }, nouvelleLigne));
+  };
+
+  const peutCreerVente = resultat.nombrePoulets > 0 && resultat.poidsTotal > 0 && prix > 0;
+  const cycleDestination = cyclesActifs.find((cycle) => String(cycle.id) === cycleChoisi);
+
+  const creerVente = () => {
+    if (!peutCreerVente || !cycleDestination) return;
+    const params = new URLSearchParams({
+      onglet: 'ventes',
+      nouvelle_vente: '1',
+      nombre_poulets: String(resultat.nombrePoulets),
+      poids_kg: String(Number(resultat.poidsTotal.toFixed(2))),
+      prix_unitaire_kg: String(prix),
+    });
+    navigate(`/cycles/${cycleDestination.id}?${params.toString()}`);
   };
 
   return (
     <div>
-      <div className="mb-5 grid gap-4 sm:grid-cols-3">
+      <div className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Nombre de poulets"
           value={<Nombre>{formatNombre(resultat.nombrePoulets, 0)}</Nombre>}
@@ -57,7 +106,7 @@ export default function Calcul() {
               <Nombre>{formatNombre(tailleLotValide ? tailleLot : 0, 0)}</Nombre>
             </>
           }
-          icon={Scale}
+          icon={ShoppingBasket}
         />
         <StatCard
           label="Poids total"
@@ -75,6 +124,20 @@ export default function Calcul() {
           icon={Scale}
           tone="sky"
         />
+        <StatCard
+          label="Montant total"
+          value={<Nombre>{formatMontant(resultat.montantTotal, settings)}</Nombre>}
+          hint={
+            prix > 0 ? (
+              <>
+                Poids total × <Nombre>{formatMontant(prix, settings)}</Nombre> / kg
+              </>
+            ) : (
+              'Saisissez le prix au kg'
+            )
+          }
+          icon={Banknote}
+        />
       </div>
 
       <Card>
@@ -82,7 +145,8 @@ export default function Calcul() {
           <div>
             <h2 className="text-base font-semibold text-slate-900">Pesée par lot</h2>
             <p className="text-xs text-slate-500">
-              Saisissez le nombre de poulets pesés par lot, puis le poids de chaque lot.
+              Saisissez le nombre de poulets pesés par lot, le prix au kg, puis le poids de chaque
+              lot.
             </p>
           </div>
           <div className="flex flex-wrap items-end gap-3">
@@ -100,6 +164,27 @@ export default function Calcul() {
                 onChange={(event) => setNombreParLot(event.target.value)}
               />
             </div>
+            <div>
+              <label htmlFor="calcul-prix-kg" className="label">
+                Prix de vente au kg
+              </label>
+              <div className="relative">
+                <input
+                  id="calcul-prix-kg"
+                  type="number"
+                  min="0"
+                  step="any"
+                  inputMode="decimal"
+                  className="input w-40 pr-10"
+                  placeholder="0"
+                  value={prixKg}
+                  onChange={(event) => setPrixKg(event.target.value)}
+                />
+                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-medium text-slate-400">
+                  {settings.symbole_devise}
+                </span>
+              </div>
+            </div>
             <Button variant="secondary" icon={RotateCcw} onClick={reinitialiser}>
               Réinitialiser
             </Button>
@@ -116,6 +201,7 @@ export default function Calcul() {
                     Poids des {tailleLotValide ? tailleLot : ''} poulets (kg)
                   </th>
                   <th className="w-36 px-3 py-2.5 text-right font-semibold">Poids par poulet</th>
+                  <th className="w-40 px-3 py-2.5 text-right font-semibold">Montant du lot</th>
                   <th className="w-14 px-3 py-2.5" />
                 </tr>
               </thead>
@@ -150,6 +236,11 @@ export default function Calcul() {
                           '—'
                         )}
                       </td>
+                      <td className="px-3 py-2.5 text-right text-slate-700">
+                        {poidsValide && prix > 0
+                          ? formatMontant(poids * prix, settings)
+                          : '—'}
+                      </td>
                       <td className="px-3 py-2.5 text-right">
                         <button
                           type="button"
@@ -170,10 +261,24 @@ export default function Calcul() {
                 <tr className="border-t-2 border-slate-200 bg-slate-50">
                   <td className="px-3 py-3 font-semibold text-slate-900" colSpan={2}>
                     Total :{' '}
-                    <Nombre>{formatNombre(resultat.nombrePoulets, 0)}</Nombre> poulets
+                    <Nombre>{formatNombre(resultat.nombrePoulets, 0)}</Nombre> poulets ·{' '}
+                    <Nombre>{formatNombre(resultat.poidsTotal, 2)}</Nombre> kg
+                  </td>
+                  <td className="px-3 py-3 text-right font-medium text-slate-700">
+                    {resultat.poidsMoyen > 0 ? (
+                      <>
+                        <Nombre>{formatNombre(resultat.poidsMoyen, 3)}</Nombre> kg/poulet
+                      </>
+                    ) : (
+                      '—'
+                    )}
                   </td>
                   <td className="px-3 py-3 text-right text-base font-bold text-brand-800">
-                    <Nombre>{formatNombre(resultat.poidsTotal, 2)}</Nombre> kg
+                    {prix > 0 ? (
+                      <Nombre>{formatMontant(resultat.montantTotal, settings)}</Nombre>
+                    ) : (
+                      '—'
+                    )}
                   </td>
                   <td />
                 </tr>
@@ -181,7 +286,7 @@ export default function Calcul() {
             </table>
           </div>
 
-          <div className="mt-4">
+          <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
             <Button
               variant="secondary"
               icon={Plus}
@@ -189,7 +294,60 @@ export default function Calcul() {
             >
               Ajouter une ligne
             </Button>
+
+            <div className="flex flex-wrap items-end gap-3">
+              {cyclesActifs.length > 1 && (
+                <div>
+                  <label htmlFor="calcul-cycle" className="label">
+                    Cycle de destination
+                  </label>
+                  <select
+                    id="calcul-cycle"
+                    className="input w-56"
+                    value={cycleChoisi}
+                    onChange={(event) => setCycleChoisi(event.target.value)}
+                  >
+                    {cyclesActifs.map((cycle) => (
+                      <option key={cycle.id} value={cycle.id}>
+                        {cycle.nom}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <Button
+                icon={ShoppingBasket}
+                onClick={creerVente}
+                disabled={
+                  !peutCreerVente ||
+                  chargementCycles ||
+                  !cycleDestination ||
+                  Boolean(erreurCycles)
+                }
+                title={
+                  erreurCycles
+                    ? erreurCycles
+                    : chargementCycles
+                      ? 'Chargement des cycles…'
+                      : cyclesActifs.length === 0
+                        ? 'Aucun cycle en cours. Créez ou réouvrez un cycle pour ajouter une vente.'
+                        : !peutCreerVente
+                          ? 'Saisissez au moins un poids et le prix au kg.'
+                          : 'Préparer une nouvelle vente avec ces résultats'
+                }
+              >
+                Créer une vente
+              </Button>
+            </div>
           </div>
+
+          {cyclesActifs.length === 0 && !chargementCycles && !erreurCycles && (
+            <div className="mt-4">
+              <Alert tone="warning">
+                Aucun cycle en cours. Créez ou réouvrez un cycle pour pouvoir ajouter une vente.
+              </Alert>
+            </div>
+          )}
         </div>
       </Card>
     </div>
