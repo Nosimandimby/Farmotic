@@ -309,6 +309,14 @@ CREATE TABLE IF NOT EXISTS charges (
   FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS cycle_rapports (
+  cycle_id INTEGER PRIMARY KEY,
+  commentaire TEXT,
+  restes TEXT,
+  updated_at TEXT,
+  FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS ventes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   cycle_id INTEGER NOT NULL,
@@ -1803,6 +1811,99 @@ def modifier_cycle(
 
     mis_a_jour = q1("SELECT * FROM cycles WHERE id = ?", (cycle["id"],))
     return reponse(cycle_avec_stats(mis_a_jour))
+
+
+def _rapport_cycle_reponse(cycle_id: int) -> dict[str, Any]:
+    ligne = q1("SELECT * FROM cycle_rapports WHERE cycle_id = ?", (cycle_id,))
+    restes: dict[str, Any] = {}
+    if ligne and ligne.get("restes"):
+        try:
+            charge = json.loads(ligne["restes"])
+            if isinstance(charge, dict):
+                restes = charge
+        except (ValueError, TypeError):
+            restes = {}
+    return {
+        "cycle_id": cycle_id,
+        "commentaire": (ligne.get("commentaire") if ligne else "") or "",
+        "restes": restes,
+    }
+
+
+@app.get("/api/cycles/{cycle_id}/rapport")
+def lire_rapport_cycle(cycle_id: str, _: dict = Depends(session_requise)):
+    cycle = q1("SELECT * FROM cycles WHERE id = ?", (cycle_id,))
+    if not cycle:
+        return erreur("Cycle introuvable.", 404)
+    return reponse(_rapport_cycle_reponse(cycle["id"]))
+
+
+@app.put("/api/cycles/{cycle_id}/rapport")
+def enregistrer_rapport_cycle(
+    cycle_id: str,
+    body: dict | None = Body(default=None),
+    _: dict = Depends(ecriture_requise),
+):
+    cycle = q1("SELECT * FROM cycles WHERE id = ?", (cycle_id,))
+    if not cycle:
+        return erreur("Cycle introuvable.", 404)
+
+    donnees = corps_json(body)
+    existant = _rapport_cycle_reponse(cycle["id"])
+
+    commentaire = (
+        str(donnees.get("commentaire") or "").strip()
+        if "commentaire" in donnees
+        else existant["commentaire"]
+    )
+
+    restes: dict[str, dict[str, float | None]] = {}
+    if "restes" in donnees:
+        brut = donnees.get("restes") or {}
+        if not isinstance(brut, dict):
+            return erreur("Les restes du cycle sont invalides.", 400)
+        for categorie, valeurs in brut.items():
+            nom = str(categorie or "").strip()
+            if not nom or not isinstance(valeurs, dict):
+                continue
+            entree: dict[str, float | None] = {
+                "quantite_restante": None,
+                "prix_unitaire": None,
+            }
+            for cle in ("quantite_restante", "prix_unitaire"):
+                valeur = valeurs.get(cle)
+                if valeur is None or (isinstance(valeur, str) and not valeur.strip()):
+                    continue
+                nombre = to_number(valeur)
+                if nombre is None or nombre < 0:
+                    return erreur(
+                        "Les quantités et les prix restants doivent être positifs.", 400
+                    )
+                entree[cle] = nombre
+            if any(valeur is not None for valeur in entree.values()):
+                restes[nom] = entree
+    else:
+        for categorie, valeurs in existant["restes"].items():
+            if isinstance(valeurs, dict):
+                restes[categorie] = {
+                    "quantite_restante": valeurs.get("quantite_restante"),
+                    "prix_unitaire": valeurs.get("prix_unitaire"),
+                }
+
+    executer(
+        """INSERT INTO cycle_rapports (cycle_id, commentaire, restes, updated_at)
+           VALUES (?, ?, ?, datetime('now'))
+           ON CONFLICT(cycle_id) DO UPDATE SET
+             commentaire = excluded.commentaire,
+             restes = excluded.restes,
+             updated_at = excluded.updated_at""",
+        (
+            cycle["id"],
+            commentaire or None,
+            json.dumps(restes, ensure_ascii=False),
+        ),
+    )
+    return reponse(_rapport_cycle_reponse(cycle["id"]))
 
 
 @app.delete("/api/cycles/{cycle_id}")

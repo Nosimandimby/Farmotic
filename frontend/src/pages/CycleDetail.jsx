@@ -22,6 +22,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Egg,
+  FileText,
   Pencil,
   Plus,
   Receipt,
@@ -56,6 +57,7 @@ import {
 } from '../components/ui.jsx';
 import { FormulaireCycle } from './Cycles.jsx';
 import VentesCycle from '../components/VentesCycle.jsx';
+import RapportCycle from '../components/RapportCycle.jsx';
 import {
   aujourdhuiISO,
   formatDate,
@@ -383,6 +385,9 @@ export default function CycleDetail() {
   }, [setSearchParams]);
 
   const [modaleEdition, setModaleEdition] = useState(false);
+  const [modaleTerminer, setModaleTerminer] = useState(false);
+  const [commentaireTerminer, setCommentaireTerminer] = useState('');
+  const [terminaisonEnCours, setTerminaisonEnCours] = useState(false);
   const [confirmationSuppression, setConfirmationSuppression] = useState(false);
   const [suppression, setSuppression] = useState(false);
 
@@ -776,14 +781,34 @@ export default function CycleDetail() {
   };
 
   const basculerStatut = async () => {
+    if (cycle.statut === 'en_cours') {
+      setCommentaireTerminer('');
+      setModaleTerminer(true);
+      return;
+    }
     try {
-      await api.put(`/cycles/${id}`, {
-        statut: cycle.statut === 'en_cours' ? 'termine' : 'en_cours',
-      });
+      await api.put(`/cycles/${id}`, { statut: 'en_cours' });
+      setOnglet('synthese');
       rafraichir();
-      toast(cycle.statut === 'en_cours' ? 'Cycle terminé.' : 'Cycle réouvert.');
+      toast('Cycle réouvert.');
     } catch (error) {
       toast(error.message, 'error');
+    }
+  };
+
+  const terminerCycle = async () => {
+    setTerminaisonEnCours(true);
+    try {
+      await api.put(`/cycles/${id}/rapport`, { commentaire: commentaireTerminer });
+      await api.put(`/cycles/${id}`, { statut: 'termine' });
+      setModaleTerminer(false);
+      setOnglet('rapport');
+      rafraichir();
+      toast('Cycle terminé.');
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setTerminaisonEnCours(false);
     }
   };
 
@@ -894,6 +919,9 @@ export default function CycleDetail() {
           { value: 'mortalite', label: 'Mortalité', icon: TrendingDown },
           { value: 'charges', label: 'Charges', icon: Receipt },
           { value: 'ventes', label: 'Ventes', icon: Banknote },
+          ...(cycle.statut === 'termine'
+            ? [{ value: 'rapport', label: 'Rapport', icon: FileText }]
+            : []),
         ]}
         value={onglet}
         onChange={setOnglet}
@@ -1765,6 +1793,10 @@ export default function CycleDetail() {
         </div>
       )}
 
+      {onglet === 'rapport' && cycle.statut === 'termine' && (
+        <RapportCycle cycleId={id} charges={charges} stats={stats} />
+      )}
+
       {onglet === 'ventes' && (
         <VentesCycle
           cycleId={id}
@@ -1775,6 +1807,53 @@ export default function CycleDetail() {
           onRafraichir={async () => rafraichir()}
         />
       )}
+
+      <Modal
+        open={modaleTerminer}
+        onClose={() => {
+          if (!terminaisonEnCours) setModaleTerminer(false);
+        }}
+        title="Terminer le cycle"
+        description="Le cycle passera en statut Terminé et son rapport sera disponible."
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => setModaleTerminer(false)}
+              disabled={terminaisonEnCours}
+            >
+              Annuler
+            </Button>
+            <Button
+              onClick={terminerCycle}
+              disabled={!isOnline || !peutModifier || terminaisonEnCours}
+              title={
+                !isOnline
+                  ? MESSAGE_INDISPONIBLE_HORS_LIGNE
+                  : !peutModifier
+                    ? MESSAGE_LECTURE_SEULE
+                    : undefined
+              }
+            >
+              {terminaisonEnCours ? 'Enregistrement…' : 'Terminer le cycle'}
+            </Button>
+          </>
+        }
+      >
+        <Field
+          label="Commentaire de fin de cycle"
+          htmlFor="commentaire-terminer"
+          hint="Facultatif — améliorations à faire, erreurs à éviter."
+        >
+          <textarea
+            id="commentaire-terminer"
+            className="input min-h-[120px]"
+            value={commentaireTerminer}
+            onChange={(event) => setCommentaireTerminer(event.target.value)}
+            placeholder="Améliorations à faire, erreurs à éviter…"
+          />
+        </Field>
+      </Modal>
 
       <Modal
         open={modaleEdition}
