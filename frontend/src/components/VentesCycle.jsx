@@ -43,7 +43,7 @@ const FORMULAIRE_VIDE = {
   poids_kg: '',
   prix_unitaire_kg: '',
   commentaire: '',
-  paiement_effectue: false,
+  montant_paye: '',
 };
 
 const STATUTS = {
@@ -64,7 +64,13 @@ function FormulaireVente({ vente, cycleId, onClose, onEnregistre }) {
           poids_kg: vente.poids_kg,
           prix_unitaire_kg: vente.prix_unitaire_kg,
           commentaire: vente.commentaire || '',
-          paiement_effectue: Boolean(vente.paiement_effectue),
+          montant_paye: String(
+            vente.montant_paye !== null && vente.montant_paye !== undefined
+              ? vente.montant_paye
+              : vente.paiement_effectue
+                ? vente.montant_total
+                : 0,
+          ),
         }
       : FORMULAIRE_VIDE,
   );
@@ -78,6 +84,11 @@ function FormulaireVente({ vente, cycleId, onClose, onEnregistre }) {
     Number(formulaire.poids_kg) > 0 && Number(formulaire.prix_unitaire_kg) > 0
       ? Number(formulaire.poids_kg) * Number(formulaire.prix_unitaire_kg)
       : 0;
+  const montantPaye = Math.min(
+    Math.max(Number(formulaire.montant_paye) || 0, 0),
+    montant,
+  );
+  const resteAPayer = Math.max(montant - montantPaye, 0);
 
   const soumettre = async (event) => {
     event.preventDefault();
@@ -93,7 +104,7 @@ function FormulaireVente({ vente, cycleId, onClose, onEnregistre }) {
         poids_kg: Number(formulaire.poids_kg),
         prix_unitaire_kg: Number(formulaire.prix_unitaire_kg),
         commentaire: formulaire.commentaire,
-        paiement_effectue: formulaire.paiement_effectue ? 1 : 0,
+        montant_paye: montantPaye,
       };
       if (vente) {
         await api.put(`/ventes/${vente.id}`, charge);
@@ -205,32 +216,49 @@ function FormulaireVente({ vente, cycleId, onClose, onEnregistre }) {
         />
       </Field>
 
-      <label
-        htmlFor="vente-paiement"
-        className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-4 py-3"
+      <Field
+        label="Montant payé"
+        htmlFor="vente-paye"
+        hint={`En ${settings.devise} · 0 si aucun paiement, montant partiel accepté`}
       >
-        <input
-          id="vente-paiement"
-          type="checkbox"
-          className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-          checked={formulaire.paiement_effectue}
-          onChange={(event) =>
-            setFormulaire((actuel) => ({
-              ...actuel,
-              paiement_effectue: event.target.checked,
-            }))
-          }
-        />
-        <span className="text-sm font-medium text-slate-800">Paiement effectué</span>
-      </label>
+        <div className="flex gap-2">
+          <input
+            id="vente-paye"
+            type="number"
+            min="0"
+            step="any"
+            max={montant > 0 ? montant : undefined}
+            className="input"
+            value={formulaire.montant_paye}
+            onChange={modifier('montant_paye')}
+            placeholder="0"
+          />
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={montant <= 0}
+            onClick={() =>
+              setFormulaire((actuel) => ({ ...actuel, montant_paye: String(montant) }))
+            }
+          >
+            Tout payé
+          </Button>
+        </div>
+      </Field>
 
-      <div className="rounded-xl bg-brand-50 px-4 py-3">
-        <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">
-          Montant total calculé
-        </p>
-        <p className="mt-1 text-lg font-bold text-brand-900">
-          {formatMontant(montant, settings)}
-        </p>
+      <div className="space-y-1 rounded-xl bg-brand-50 px-4 py-3">
+        <div className="flex items-center justify-between text-sm text-brand-800">
+          <span>Montant total</span>
+          <span className="font-bold">{formatMontant(montant, settings)}</span>
+        </div>
+        <div className="flex items-center justify-between text-sm text-brand-800">
+          <span>Montant payé</span>
+          <span>{formatMontant(montantPaye, settings)}</span>
+        </div>
+        <div className="flex items-center justify-between text-sm font-semibold text-brand-900">
+          <span>Reste à payer</span>
+          <span>{formatMontant(resteAPayer, settings)}</span>
+        </div>
       </div>
 
       {enCours && <p className="text-xs text-slate-500">Enregistrement…</p>}
@@ -461,7 +489,7 @@ export default function VentesCycle({ cycleId, cycle, synthese, onRafraichir }) 
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-sm">
+            <table className="w-full min-w-[960px] text-sm">
               <thead className="bg-slate-50/70">
                 <tr>
                   <th className="th">Date</th>
@@ -470,6 +498,8 @@ export default function VentesCycle({ cycleId, cycle, synthese, onRafraichir }) 
                   <th className="th text-right">Poids</th>
                   <th className="th text-right">Prix/kg</th>
                   <th className="th text-right">Montant</th>
+                  <th className="th text-right">Payé</th>
+                  <th className="th text-right">Reste à payer</th>
                   <th className="th text-center">Paiement</th>
                   <th className="th text-right">Actions</th>
                 </tr>
@@ -478,6 +508,17 @@ export default function VentesCycle({ cycleId, cycle, synthese, onRafraichir }) 
                 {ventes.detail.map((vente) => {
                   const sousPrixRevient =
                     prixRevientKg !== null && Number(vente.prix_unitaire_kg) < prixRevientKg;
+                  const montantPayeVente = Number(vente.montant_paye) || 0;
+                  const resteVente =
+                    vente.reste_a_payer !== null && vente.reste_a_payer !== undefined
+                      ? Math.max(Number(vente.reste_a_payer), 0)
+                      : Math.max(Number(vente.montant_total) - montantPayeVente, 0);
+                  const statutPaiement =
+                    resteVente <= 0.005
+                      ? { tone: 'success', label: 'Payé' }
+                      : montantPayeVente > 0
+                        ? { tone: 'info', label: 'Partiel' }
+                        : { tone: 'warning', label: 'Non payé' };
                   return (
                     <tr
                       key={vente.id}
@@ -508,10 +549,18 @@ export default function VentesCycle({ cycleId, cycle, synthese, onRafraichir }) 
                       <td className="td whitespace-nowrap text-right font-semibold text-slate-900">
                         {formatMontant(vente.montant_total, settings)}
                       </td>
+                      <td className="td whitespace-nowrap text-right text-slate-700">
+                        {formatMontant(montantPayeVente, settings)}
+                      </td>
+                      <td
+                        className={`td whitespace-nowrap text-right font-medium ${
+                          resteVente > 0.005 ? 'text-rose-600' : 'text-emerald-700'
+                        }`}
+                      >
+                        {formatMontant(resteVente, settings)}
+                      </td>
                       <td className="td whitespace-nowrap text-center">
-                        <Badge tone={vente.paiement_effectue ? 'success' : 'warning'}>
-                          {vente.paiement_effectue ? 'Payé' : 'Non payé'}
-                        </Badge>
+                        <Badge tone={statutPaiement.tone}>{statutPaiement.label}</Badge>
                       </td>
                       <td className="td">
                         <div className="flex justify-end gap-1">
@@ -569,6 +618,31 @@ export default function VentesCycle({ cycleId, cycle, synthese, onRafraichir }) 
                   <td className="td" />
                   <td className="td text-right font-bold text-slate-900">
                     {formatMontant(reel?.chiffre_affaires, settings)}
+                  </td>
+                  <td className="td text-right font-semibold text-slate-800">
+                    {formatMontant(
+                      ventes.montant_paye_total ??
+                        ventes.detail.reduce(
+                          (total, vente) => total + (Number(vente.montant_paye) || 0),
+                          0,
+                        ),
+                      settings,
+                    )}
+                  </td>
+                  <td className="td text-right font-semibold text-rose-600">
+                    {formatMontant(
+                      ventes.reste_a_payer_total ??
+                        ventes.detail.reduce(
+                          (total, vente) =>
+                            total +
+                            Math.max(
+                              Number(vente.montant_total) - (Number(vente.montant_paye) || 0),
+                              0,
+                            ),
+                          0,
+                        ),
+                      settings,
+                    )}
                   </td>
                   <td className="td" />
                   <td className="td" />

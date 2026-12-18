@@ -320,6 +320,7 @@ CREATE TABLE IF NOT EXISTS ventes (
   montant_total REAL NOT NULL,
   commentaire TEXT,
   paiement_effectue INTEGER DEFAULT 0,
+  montant_paye REAL DEFAULT 0,
   FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE CASCADE
 );
 
@@ -513,8 +514,17 @@ def assurer_colonnes_ventes() -> None:
 
     if "paiement_effectue" not in colonnes:
         exec_script("ALTER TABLE ventes ADD COLUMN paiement_effectue INTEGER DEFAULT 0")
+    if "montant_paye" not in colonnes:
+        exec_script("ALTER TABLE ventes ADD COLUMN montant_paye REAL DEFAULT 0")
+        # Les ventes déjà marquées payées avant l'ajout du paiement partiel
+        # sont considérées comme entièrement payées.
+        exec_script(
+            "UPDATE ventes SET montant_paye = montant_total "
+            "WHERE paiement_effectue = 1 AND montant_total > 0"
+        )
 
     exec_script("UPDATE ventes SET paiement_effectue = 0 WHERE paiement_effectue IS NULL")
+    exec_script("UPDATE ventes SET montant_paye = 0 WHERE montant_paye IS NULL")
 
 
 def assurer_colonnes_settings() -> None:
@@ -1928,7 +1938,7 @@ def synthese_cycle(
         return None if valeur is None else arrondi_js(valeur)
 
     ventes_cycle = q(
-        "SELECT * FROM ventes WHERE cycle_id = ? ORDER BY date DESC, id DESC",
+        f"{SELECT_VENTE} WHERE cycle_id = ? ORDER BY date DESC, id DESC",
         (cycle["id"],),
     )
 
@@ -2029,6 +2039,8 @@ def synthese_cycle(
                 "poulets_vendus": somme("nombre_poulets"),
                 "poids_total_vendu_kg": poids_total_vendu,
                 "chiffre_affaires_reel": chiffre_affaires_reel,
+                "montant_paye_total": montant(somme("montant_paye")),
+                "reste_a_payer_total": montant(somme("reste_a_payer")),
                 "prix_moyen_kg": prix_moyen_kg,
                 "detail": ventes_cycle,
             },
@@ -2823,6 +2835,12 @@ def _arrondi_centimes(valeur: float) -> float:
     return arrondi_js(valeur * 100) / 100
 
 
+SELECT_VENTE = (
+    "SELECT *, COALESCE(montant_paye, 0) AS montant_paye, "
+    "ROUND(montant_total - COALESCE(montant_paye, 0), 2) AS reste_a_payer FROM ventes"
+)
+
+
 def valider_vente(
     body: dict[str, Any], cycle_id: Any = None
 ) -> tuple[list[str], dict[str, Any]]:
@@ -2874,14 +2892,6 @@ def valider_vente(
         or None
     )
 
-    paiement = body.get("paiement_effectue")
-    if paiement is None:
-        data["paiement_effectue"] = 0
-    elif isinstance(paiement, bool):
-        data["paiement_effectue"] = 1 if paiement else 0
-    else:
-        data["paiement_effectue"] = 1 if to_number(paiement) else 0
-
     # Le montant est toujours recalculé côté serveur : jamais repris du client.
     if data.get("poids_kg") and data.get("prix_unitaire_kg"):
         data["montant_total"] = _arrondi_centimes(
@@ -2889,6 +2899,33 @@ def valider_vente(
         )
     else:
         data["montant_total"] = None
+
+    total = data.get("montant_total") or 0
+    if "montant_paye" in body and body.get("montant_paye") is not None:
+        paye = to_number(body.get("montant_paye"))
+        if paye is None or paye < 0:
+            erreurs.append("Le montant payé doit être positif ou nul.")
+            paye = 0
+        elif total > 0 and paye > total + 0.005:
+            erreurs.append("Le montant payé ne peut pas dépasser le montant total.")
+            paye = total
+        if total > 0:
+            paye = min(paye, total)
+        data["montant_paye"] = _arrondi_centimes(paye)
+    else:
+        # Compatibilité avec les clients qui n'envoient que la case « payé ».
+        paiement = body.get("paiement_effectue")
+        if paiement is None:
+            paye_complet = False
+        elif isinstance(paiement, bool):
+            paye_complet = paiement
+        else:
+            paye_complet = bool(to_number(paiement))
+        data["montant_paye"] = total if paye_complet else 0
+
+    data["paiement_effectue"] = (
+        1 if total > 0 and data["montant_paye"] >= total - 0.005 else 0
+    )
 
     return erreurs, data
 
@@ -2903,7 +2940,7 @@ def lister_ventes(
 
     return reponse(
         q(
-            "SELECT * FROM ventes WHERE cycle_id = ? ORDER BY date DESC, id DESC",
+            f"{SELECT_VENTE} WHERE cycle_id = ? ORDER BY date DESC, id DESC",
             (cycle_id,),
         )
     )
@@ -2920,8 +2957,8 @@ def creer_vente(
 
     curseur = executer(
         """INSERT INTO ventes (cycle_id, date, client, nombre_poulets, poids_kg,
-             prix_unitaire_kg, montant_total, commentaire, paiement_effectue)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+             prix_unitaire_kg, montant_total, commentaire, paiement_effectue, montant_paye)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             data["cycle_id"],
             data["date"],
@@ -2932,10 +2969,13 @@ def creer_vente(
             data["montant_total"],
             data["commentaire"],
             data["paiement_effectue"],
+            data["montant_paye"],
         ),
     )
 
-    return reponse(q1("SELECT * FROM ventes WHERE id = ?", (curseur.lastrowid,)), 201)
+    return reponse(
+        q1(f"{SELECT_VENTE} WHERE id = ?", (curseur.lastrowid,)), 201
+    )
 
 
 @app.put("/api/ventes/{vente_id}")
@@ -2949,46 +2989,46 @@ def modifier_vente(
         return erreur("Vente introuvable.", 404)
 
     donnees = corps_json(body)
-    erreurs, data = valider_vente(
-        {
-            "date": donnees.get("date") if donnees.get("date") is not None else vente["date"],
-            "client": (
-                donnees.get("client") if donnees.get("client") is not None else vente["client"]
-            ),
-            "nombre_poulets": (
-                vente["nombre_poulets"]
-                if "nombre_poulets" not in donnees
-                else donnees.get("nombre_poulets")
-            ),
-            "poids_kg": (
-                donnees.get("poids_kg")
-                if donnees.get("poids_kg") is not None
-                else vente["poids_kg"]
-            ),
-            "prix_unitaire_kg": (
-                donnees.get("prix_unitaire_kg")
-                if donnees.get("prix_unitaire_kg") is not None
-                else vente["prix_unitaire_kg"]
-            ),
-            "commentaire": (
-                donnees.get("commentaire")
-                if donnees.get("commentaire") is not None
-                else vente["commentaire"]
-            ),
-            "paiement_effectue": (
-                donnees.get("paiement_effectue")
-                if "paiement_effectue" in donnees
-                else vente.get("paiement_effectue", 0)
-            ),
-        },
-        cycle_id=vente["cycle_id"],
-    )
+    charge = {
+        "date": donnees.get("date") if donnees.get("date") is not None else vente["date"],
+        "client": (
+            donnees.get("client") if donnees.get("client") is not None else vente["client"]
+        ),
+        "nombre_poulets": (
+            vente["nombre_poulets"]
+            if "nombre_poulets" not in donnees
+            else donnees.get("nombre_poulets")
+        ),
+        "poids_kg": (
+            donnees.get("poids_kg")
+            if donnees.get("poids_kg") is not None
+            else vente["poids_kg"]
+        ),
+        "prix_unitaire_kg": (
+            donnees.get("prix_unitaire_kg")
+            if donnees.get("prix_unitaire_kg") is not None
+            else vente["prix_unitaire_kg"]
+        ),
+        "commentaire": (
+            donnees.get("commentaire")
+            if donnees.get("commentaire") is not None
+            else vente["commentaire"]
+        ),
+    }
+    if "montant_paye" in donnees:
+        charge["montant_paye"] = donnees.get("montant_paye")
+    elif "paiement_effectue" in donnees:
+        charge["paiement_effectue"] = donnees.get("paiement_effectue")
+    else:
+        charge["montant_paye"] = vente.get("montant_paye") or 0
+    erreurs, data = valider_vente(charge, cycle_id=vente["cycle_id"])
     if erreurs:
         return erreur(erreurs[0], 400)
 
     executer(
         """UPDATE ventes SET date = ?, client = ?, nombre_poulets = ?, poids_kg = ?,
-             prix_unitaire_kg = ?, montant_total = ?, commentaire = ?, paiement_effectue = ?
+             prix_unitaire_kg = ?, montant_total = ?, commentaire = ?, paiement_effectue = ?,
+             montant_paye = ?
            WHERE id = ?""",
         (
             data["date"],
@@ -2999,11 +3039,12 @@ def modifier_vente(
             data["montant_total"],
             data["commentaire"],
             data["paiement_effectue"],
+            data["montant_paye"],
             vente["id"],
         ),
     )
 
-    return reponse(q1("SELECT * FROM ventes WHERE id = ?", (vente["id"],)))
+    return reponse(q1(f"{SELECT_VENTE} WHERE id = ?", (vente["id"],)))
 
 
 @app.delete("/api/ventes/{vente_id}")

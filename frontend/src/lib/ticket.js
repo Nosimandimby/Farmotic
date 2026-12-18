@@ -85,11 +85,33 @@ export function construireTicketHtml({ vente, cycle, settings }) {
     );
   }
 
+  const montantTotal = Number(vente?.montant_total) || 0;
+  const montantPaye =
+    vente?.montant_paye !== null && vente?.montant_paye !== undefined
+      ? Number(vente.montant_paye)
+      : vente?.paiement_effectue
+        ? montantTotal
+        : 0;
+  const resteAPayer =
+    vente?.reste_a_payer !== null && vente?.reste_a_payer !== undefined
+      ? Math.max(Number(vente.reste_a_payer), 0)
+      : Math.max(montantTotal - montantPaye, 0);
+  const libellePaiement =
+    resteAPayer <= 0.005
+      ? 'Payé'
+      : montantPaye > 0
+        ? 'Paiement partiel'
+        : 'Non payé';
+
   const paiement =
     reglages.ticket_afficher_paiement && vente
-      ? `<div style="margin-top:4px;font-size:12px;">Paiement : <strong>${
-          vente.paiement_effectue ? 'Payé' : 'Non payé'
-        }</strong></div>`
+      ? `<div style="margin-top:4px;font-size:12px;">Paiement : <strong>${echapper(
+          libellePaiement,
+        )}</strong></div>
+    <table style="width:100%;border-collapse:collapse;font-size:12px;">${ligneDetail(
+      'Montant payé',
+      formatMontant(montantPaye, reglages),
+    )}${ligneDetail('Reste à payer', formatMontant(resteAPayer, reglages))}</table>`
       : '';
 
   const commentaire =
@@ -266,9 +288,31 @@ export function exporterTicketPdf({ vente, cycle, settings }) {
   });
 
   if (reglages.ticket_afficher_paiement && vente) {
-    ajouterColonnes('Paiement', vente.paiement_effectue ? 'Payé' : 'Non payé', {
+    const montantTotal = Number(vente.montant_total) || 0;
+    const montantPaye =
+      vente.montant_paye !== null && vente.montant_paye !== undefined
+        ? Number(vente.montant_paye)
+        : vente.paiement_effectue
+          ? montantTotal
+          : 0;
+    const resteAPayer =
+      vente.reste_a_payer !== null && vente.reste_a_payer !== undefined
+        ? Math.max(Number(vente.reste_a_payer), 0)
+        : Math.max(montantTotal - montantPaye, 0);
+    const libellePaiement =
+      resteAPayer <= 0.005
+        ? 'Payé'
+        : montantPaye > 0
+          ? 'Paiement partiel'
+          : 'Non payé';
+    ajouterColonnes('Paiement', libellePaiement, {
       taille: 9,
       grasDroite: true,
+    });
+    ajouterColonnes('Montant payé', formatMontant(montantPaye, reglages));
+    ajouterColonnes('Reste à payer', formatMontant(resteAPayer, reglages), {
+      taille: 9,
+      grasDroite: resteAPayer > 0.005,
     });
   }
   if (reglages.ticket_afficher_commentaire && vente?.commentaire) {

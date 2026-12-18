@@ -87,8 +87,10 @@ const VENTE_EXEMPLE = {
   poids_kg: 52.5,
   prix_unitaire_kg: 11000,
   montant_total: 577500,
+  montant_paye: 300000,
+  reste_a_payer: 277500,
   commentaire: 'Lot 1',
-  paiement_effectue: 1,
+  paiement_effectue: 0,
 };
 
 function FormulaireParametre({ parametre, onClose, onEnregistre }) {
@@ -920,7 +922,7 @@ export default function Parametres() {
                 <p className="text-sm font-medium text-slate-700">Informations de la vente à afficher</p>
                 {[
                   ['ticket_afficher_client', 'Nom du client'],
-                  ['ticket_afficher_paiement', 'État du paiement (payé / non payé)'],
+                  ['ticket_afficher_paiement', 'Paiement (payé, partiel, montant payé et reste à payer)'],
                   ['ticket_afficher_commentaire', 'Commentaire de la vente'],
                 ].map(([cle, libelle]) => (
                   <label
