@@ -120,8 +120,8 @@ function FormulaireVente({ vente, valeursInitiales, cycleId, onClose, onEnregist
       } else {
         await api.post('/ventes', charge);
       }
-      await onEnregistre();
       onClose();
+      await onEnregistre();
     } catch (error) {
       setErreur(error.message);
     } finally {
@@ -280,6 +280,7 @@ export default function VentesCycle({
   cycle,
   synthese,
   venteInitiale = null,
+  onVenteInitialeConsommee,
   onRafraichir,
 }) {
   const { settings } = useSettings();
@@ -294,8 +295,9 @@ export default function VentesCycle({
   useEffect(() => {
     if (venteInitiale) {
       setModale({ mode: 'creation', valeursInitiales: venteInitiale });
+      onVenteInitialeConsommee?.();
     }
-  }, [venteInitiale]);
+  }, [venteInitiale, onVenteInitialeConsommee]);
 
   const supprimer = async () => {
     if (!aSupprimer) return;

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Banknote, Plus, RotateCcw, Scale, ShoppingBasket, Trash2 } from 'lucide-react';
 import { api } from '../api.js';
 import { useSettings } from '../context/SettingsContext.jsx';
-import { Alert, Button, Card, StatCard, Nombre } from '../components/ui.jsx';
+import { Alert, Button, Card, Modal, StatCard, Nombre } from '../components/ui.jsx';
 import { formatMontant, formatNombre } from '../lib/format.js';
 
 function nouvelleLigne() {
@@ -17,6 +17,7 @@ export default function Calcul() {
   const [prixKg, setPrixKg] = useState('');
   const [lignes, setLignes] = useState(() => Array.from({ length: 5 }, nouvelleLigne));
   const [cyclesActifs, setCyclesActifs] = useState([]);
+  const [modaleCycle, setModaleCycle] = useState(false);
   const [cycleChoisi, setCycleChoisi] = useState('');
   const [chargementCycles, setChargementCycles] = useState(true);
   const [erreurCycles, setErreurCycles] = useState('');
@@ -27,9 +28,11 @@ export default function Calcul() {
       .get('/cycles')
       .then((cycles) => {
         if (!actif) return;
-        const actifs = (cycles || []).filter((cycle) => cycle.statut === 'en_cours');
+        const actifs = (cycles || []).filter(
+          (cycle) =>
+            cycle.statut === 'en_cours' && Number(cycle.stats?.age_jours) >= 15,
+        );
         setCyclesActifs(actifs);
-        if (actifs.length > 0) setCycleChoisi(String(actifs[0].id));
       })
       .catch((error) => {
         if (actif) setErreurCycles(error.message);
@@ -81,8 +84,8 @@ export default function Calcul() {
   const peutCreerVente = resultat.nombrePoulets > 0 && resultat.poidsTotal > 0 && prix > 0;
   const cycleDestination = cyclesActifs.find((cycle) => String(cycle.id) === cycleChoisi);
 
-  const creerVente = () => {
-    if (!peutCreerVente || !cycleDestination) return;
+  const ouvrirVente = (cycle) => {
+    if (!peutCreerVente || !cycle) return;
     const params = new URLSearchParams({
       onglet: 'ventes',
       nouvelle_vente: '1',
@@ -90,7 +93,23 @@ export default function Calcul() {
       poids_kg: String(Number(resultat.poidsTotal.toFixed(2))),
       prix_unitaire_kg: String(prix),
     });
-    navigate(`/cycles/${cycleDestination.id}?${params.toString()}`);
+    setModaleCycle(false);
+    navigate(`/cycles/${cycle.id}?${params.toString()}`);
+  };
+
+  const demanderCycle = () => {
+    if (!peutCreerVente || cyclesActifs.length === 0) return;
+    if (cyclesActifs.length === 1) {
+      setCycleChoisi(String(cyclesActifs[0].id));
+      ouvrirVente(cyclesActifs[0]);
+      return;
+    }
+    setCycleChoisi((actuel) => actuel || String(cyclesActifs[0].id));
+    setModaleCycle(true);
+  };
+
+  const creerVente = () => {
+    ouvrirVente(cycleDestination);
   };
 
   return (
@@ -295,61 +314,83 @@ export default function Calcul() {
               Ajouter une ligne
             </Button>
 
-            <div className="flex flex-wrap items-end gap-3">
-              {cyclesActifs.length > 1 && (
-                <div>
-                  <label htmlFor="calcul-cycle" className="label">
-                    Cycle de destination
-                  </label>
-                  <select
-                    id="calcul-cycle"
-                    className="input w-56"
-                    value={cycleChoisi}
-                    onChange={(event) => setCycleChoisi(event.target.value)}
-                  >
-                    {cyclesActifs.map((cycle) => (
-                      <option key={cycle.id} value={cycle.id}>
-                        {cycle.nom}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              <Button
-                icon={ShoppingBasket}
-                onClick={creerVente}
-                disabled={
-                  !peutCreerVente ||
-                  chargementCycles ||
-                  !cycleDestination ||
-                  Boolean(erreurCycles)
-                }
-                title={
-                  erreurCycles
-                    ? erreurCycles
-                    : chargementCycles
-                      ? 'Chargement des cycles…'
-                      : cyclesActifs.length === 0
-                        ? 'Aucun cycle en cours. Créez ou réouvrez un cycle pour ajouter une vente.'
-                        : !peutCreerVente
-                          ? 'Saisissez au moins un poids et le prix au kg.'
-                          : 'Préparer une nouvelle vente avec ces résultats'
-                }
-              >
-                Créer une vente
-              </Button>
-            </div>
+            <Button
+              icon={ShoppingBasket}
+              onClick={demanderCycle}
+              disabled={
+                !peutCreerVente ||
+                chargementCycles ||
+                cyclesActifs.length === 0 ||
+                Boolean(erreurCycles)
+              }
+              title={
+                erreurCycles
+                  ? erreurCycles
+                  : chargementCycles
+                    ? 'Chargement des cycles…'
+                    : cyclesActifs.length === 0
+                      ? 'Aucun cycle en cours de plus de 15 jours. Attendez que le cycle dépasse 15 jours pour ajouter une vente.'
+                      : !peutCreerVente
+                        ? 'Saisissez au moins un poids et le prix au kg.'
+                        : 'Préparer une nouvelle vente avec ces résultats'
+              }
+            >
+              Créer une vente
+            </Button>
           </div>
 
           {cyclesActifs.length === 0 && !chargementCycles && !erreurCycles && (
             <div className="mt-4">
               <Alert tone="warning">
-                Aucun cycle en cours. Créez ou réouvrez un cycle pour pouvoir ajouter une vente.
+                Aucun cycle en cours de plus de 15 jours. Les ventes ne sont possibles que pour
+                un cycle de plus de 15 jours.
               </Alert>
             </div>
           )}
         </div>
       </Card>
+
+      <Modal
+        open={modaleCycle}
+        onClose={() => setModaleCycle(false)}
+        title="Choisir le cycle"
+        description="Indiquez le cycle dans lequel la nouvelle vente sera enregistrée."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setModaleCycle(false)}>
+              Annuler
+            </Button>
+            <Button icon={ShoppingBasket} onClick={creerVente} disabled={!cycleDestination}>
+              Ouvrir la vente
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label htmlFor="calcul-cycle" className="label">
+              Cycle de destination
+            </label>
+            <select
+              id="calcul-cycle"
+              className="input w-full"
+              value={cycleChoisi}
+              onChange={(event) => setCycleChoisi(event.target.value)}
+            >
+              <option value="">Sélectionnez un cycle</option>
+              {cyclesActifs.map((cycle) => (
+                <option key={cycle.id} value={cycle.id}>
+                  {cycle.nom}
+                </option>
+              ))}
+            </select>
+          </div>
+          <p className="text-sm text-slate-500">
+            Seuls les cycles en cours de plus de 15 jours sont proposés. Le cycle choisi
+            s’ouvrira sur l’onglet Ventes avec une nouvelle vente préremplie.
+          </p>
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -335,7 +335,7 @@ function ResultatReelVsPrevisionnel({ synthese, settings, onVoirVentes }) {
 
 export default function CycleDetail() {
   const { id } = useParams();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { settings } = useSettings();
   const toast = useToast();
   const navigate = useNavigate();
@@ -366,6 +366,21 @@ export default function CycleDetail() {
       prix_unitaire_kg: searchParams.get('prix_unitaire_kg') || '',
     };
   }, [searchParams]);
+
+  const fermerVenteInitiale = useCallback(() => {
+    setSearchParams(
+      (actuels) => {
+        if (actuels.get('nouvelle_vente') !== '1') return actuels;
+        const suivants = new URLSearchParams(actuels);
+        suivants.delete('nouvelle_vente');
+        suivants.delete('nombre_poulets');
+        suivants.delete('poids_kg');
+        suivants.delete('prix_unitaire_kg');
+        return suivants;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
 
   const [modaleEdition, setModaleEdition] = useState(false);
   const [confirmationSuppression, setConfirmationSuppression] = useState(false);
@@ -1756,6 +1771,7 @@ export default function CycleDetail() {
           cycle={cycle}
           synthese={synthese}
           venteInitiale={venteInitiale}
+          onVenteInitialeConsommee={fermerVenteInitiale}
           onRafraichir={async () => rafraichir()}
         />
       )}
