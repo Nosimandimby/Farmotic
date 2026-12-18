@@ -15,7 +15,7 @@ import {
 } from '../components/ui.jsx';
 import { formatMontant, formatNombre } from '../lib/format.js';
 
-export default function Simulation() {
+export default function Simulation({ integre = false }) {
   const { settings } = useSettings();
   const [simulation, setSimulation] = useState(null);
   const [nombrePoussins, setNombrePoussins] = useState('');
@@ -86,19 +86,21 @@ export default function Simulation() {
 
   return (
     <div>
-      <PageHeader
-        eyebrow="Estimation"
-        title="Simulation des Dépenses, Recettes et Bénéfices"
-        subtitle="Estimez les dépenses, recettes, bénéfices d’un futur cycle selon le nombre de poussins. Les références se modifient dans Paramètres → Simulation."
-        actions={
-          <Link
-            to="/parametres"
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:text-brand-900"
-          >
-            <Pencil size={15} /> Modifier les références
-          </Link>
-        }
-      />
+      {!integre && (
+        <PageHeader
+          eyebrow="Estimation"
+          title="Simulation des Dépenses, Recettes et Bénéfices"
+          subtitle="Estimez les dépenses, recettes, bénéfices d’un futur cycle selon le nombre de poussins. Les références se modifient dans Paramètres → Simulation."
+          actions={
+            <Link
+              to="/parametres"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:text-brand-900"
+            >
+              <Pencil size={15} /> Modifier les références
+            </Link>
+          }
+        />
+      )}
 
       <div className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard

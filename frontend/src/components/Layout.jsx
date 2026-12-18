@@ -4,8 +4,8 @@ import {
   LayoutDashboard,
   Layers,
   BookOpen,
-  Calculator,
   Settings,
+  Wrench,
   LogOut,
   Menu,
   X,
@@ -21,7 +21,7 @@ const NAVIGATION = [
   { to: '/', label: 'Tableau de bord', icon: LayoutDashboard, end: true },
   { to: '/cycles', label: 'Cycles d’élevage', icon: Layers },
   { to: '/references', label: 'Références', icon: BookOpen },
-  { to: '/simulation', label: 'Simulation', icon: Calculator },
+  { to: '/outils', label: 'Outils', icon: Wrench },
   { to: '/parametres', label: 'Paramètres', icon: Settings },
 ];
 
