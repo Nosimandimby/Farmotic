@@ -1916,40 +1916,16 @@ def synthese_cycle(
         marge_cible = 20
 
     vivants = stats["effectif_vivant"]
+    vendus = stats.get("total_vendus") or 0
+    # Le coût total du cycle couvre tous les oiseaux non morts : les poulets
+    # déjà vendus et ceux encore vivants. Le prix de revient et le prix de
+    # vente minimum sont donc calculés sur cet effectif total.
+    effectif_valorise = vivants + vendus
     charges_totales = stats["cout_total"]
     facteur_marge = 1 + marge_cible / 100
 
     def montant(valeur: float | None) -> int | None:
         return None if valeur is None else arrondi_js(valeur)
-
-    prix_revient_poulet = None
-    prix_revient_kg = None
-    if vivants > 0 and charges_totales > 0:
-        prix_revient_poulet = charges_totales / vivants
-        if poids_moyen_j45 > 0:
-            prix_revient_kg = prix_revient_poulet / poids_moyen_j45
-
-    prix_vente_poulet = (
-        None if prix_revient_poulet is None else montant(prix_revient_poulet * facteur_marge)
-    )
-    prix_vente_kg = None if prix_revient_kg is None else montant(prix_revient_kg * facteur_marge)
-
-    poids_total_kg = (
-        arrondi_decimal(vivants * poids_moyen_j45, 2)
-        if vivants > 0 and poids_moyen_j45 > 0
-        else None
-    )
-
-    ca_projete = (
-        montant(poids_total_kg * prix_vente_kg)
-        if poids_total_kg is not None and prix_vente_kg is not None
-        else None
-    )
-    benefice_projete = (
-        montant(ca_projete - charges_totales)
-        if ca_projete is not None and charges_totales > 0
-        else None
-    )
 
     ventes_cycle = q(
         "SELECT * FROM ventes WHERE cycle_id = ? ORDER BY date DESC, id DESC",
@@ -1961,6 +1937,39 @@ def synthese_cycle(
 
     poids_total_vendu = arrondi_decimal(somme("poids_kg"), 2)
     chiffre_affaires_reel = montant(somme("montant_total"))
+
+    prix_revient_poulet = None
+    prix_revient_kg = None
+    if effectif_valorise > 0 and charges_totales > 0:
+        prix_revient_poulet = charges_totales / effectif_valorise
+        if poids_moyen_j45 > 0:
+            prix_revient_kg = prix_revient_poulet / poids_moyen_j45
+
+    prix_vente_poulet = (
+        None if prix_revient_poulet is None else montant(prix_revient_poulet * facteur_marge)
+    )
+    prix_vente_kg = None if prix_revient_kg is None else montant(prix_revient_kg * facteur_marge)
+
+    poids_restant_kg = (
+        vivants * poids_moyen_j45 if vivants > 0 and poids_moyen_j45 > 0 else 0
+    )
+    poids_total_kg = (
+        arrondi_decimal(poids_total_vendu + poids_restant_kg, 2)
+        if poids_moyen_j45 > 0 and (vivants > 0 or poids_total_vendu > 0)
+        else None
+    )
+
+    # Le chiffre d'affaires projeté intègre les ventes déjà réalisées.
+    ca_projete = (
+        montant(chiffre_affaires_reel + poids_restant_kg * prix_vente_kg)
+        if prix_vente_kg is not None and poids_moyen_j45 > 0
+        else None
+    )
+    benefice_projete = (
+        montant(ca_projete - charges_totales)
+        if ca_projete is not None and charges_totales > 0
+        else None
+    )
     prix_moyen_kg = (
         montant(chiffre_affaires_reel / poids_total_vendu) if poids_total_vendu > 0 else None
     )

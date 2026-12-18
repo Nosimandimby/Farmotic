@@ -114,22 +114,32 @@ function CarteGraphique({ title, subtitle, meta, children, vide, messageVide }) 
   );
 }
 
-function TarifPrixVenteMinimum({ stats, settings }) {
+function TarifPrixVenteMinimum({ stats, settings, synthese }) {
   const poidsJ45 =
     Number(settings?.poids_moyen_j45_kg) > 0 ? Number(settings.poids_moyen_j45_kg) : 2.5;
   const marge = Number(settings?.marge_cible) >= 0 ? Number(settings.marge_cible) : 20;
   const vivants = Number(stats?.effectif_vivant) || 0;
+  const vendus = Number(stats?.total_vendus) || 0;
   const coutTotal = Number(stats?.cout_total) || 0;
+  const poidsVendu = Number(synthese?.ventes?.poids_total_vendu_kg) || 0;
+  const caRealise = Number(synthese?.ventes?.chiffre_affaires_reel) || 0;
 
-  const prixRevientPoulet = vivants > 0 && coutTotal > 0 ? coutTotal / vivants : null;
+  // Le coût du cycle couvre les poulets déjà vendus et les poulets restants.
+  const effectifTotal = vivants + vendus;
+  const prixRevientPoulet =
+    effectifTotal > 0 && coutTotal > 0 ? coutTotal / effectifTotal : null;
   const prixRevientKg = prixRevientPoulet === null ? null : prixRevientPoulet / poidsJ45;
   const facteurMarge = 1 + marge / 100;
   const prixVentePoulet = prixRevientPoulet === null ? null : Math.round(prixRevientPoulet * facteurMarge);
   const prixVenteKg = prixRevientKg === null ? null : Math.round(prixRevientKg * facteurMarge);
-  const poidsTotalKg = vivants > 0 ? Number((vivants * poidsJ45).toFixed(2)) : null;
+  const poidsRestantKg = vivants > 0 ? vivants * poidsJ45 : 0;
+  const poidsTotalKg =
+    poidsRestantKg > 0 || poidsVendu > 0
+      ? Number((poidsVendu + poidsRestantKg).toFixed(2))
+      : null;
   const caProjete =
-    poidsTotalKg !== null && prixVenteKg !== null
-      ? Math.round(poidsTotalKg * prixVenteKg)
+    prixVenteKg !== null
+      ? Math.round(caRealise + poidsRestantKg * prixVenteKg)
       : null;
 
   return (
@@ -185,7 +195,8 @@ function TarifPrixVenteMinimum({ stats, settings }) {
                 <span className="ml-1 text-xs font-medium text-slate-500">kg</span>
               </p>
               <p className="mt-0.5 text-xs text-slate-500">
-                {formatNombre(vivants, 0)} sujets × {formatNombre(poidsJ45, 2)} kg
+                {formatNombre(vivants, 0)} sujets restants × {formatNombre(poidsJ45, 2)} kg
+                {poidsVendu > 0 ? ` + ${formatNombre(poidsVendu, 1)} kg vendus` : ''}
               </p>
             </div>
             <div>
@@ -204,8 +215,9 @@ function TarifPrixVenteMinimum({ stats, settings }) {
         )}
 
         <p className="mt-4 text-xs text-slate-500">
-          Calcul basé sur un poids moyen de {formatNombre(poidsJ45, 2)} kg à J45 et une marge de{' '}
-          {formatPourcentage(marge, 0)} ·{' '}
+          Calcul basé sur un poids moyen de {formatNombre(poidsJ45, 2)} kg à J45, une marge de{' '}
+          {formatPourcentage(marge, 0)} et l’effectif total ({formatNombre(vendus, 0)} vendus +{' '}
+          {formatNombre(vivants, 0)} restants) ·{' '}
           <Link to="/parametres" className="font-semibold text-brand-700 hover:text-brand-900">
             modifier ces valeurs
           </Link>
@@ -922,7 +934,14 @@ export default function CycleDetail() {
             />
           </div>
 
-          <TarifPrixVenteMinimum cycleId={id} stats={stats} charges={charges} settings={settings} onRafraichir={() => rafraichir()} />
+          <TarifPrixVenteMinimum
+            cycleId={id}
+            stats={stats}
+            charges={charges}
+            settings={settings}
+            synthese={synthese}
+            onRafraichir={() => rafraichir()}
+          />
 
           {synthese && (
             <ResultatReelVsPrevisionnel
